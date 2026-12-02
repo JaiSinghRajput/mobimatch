@@ -1,14 +1,10 @@
 import { FastifyInstance, FastifyPluginAsync } from 'fastify';
-import {
-  CreateIssueReportRequestSchema,
-  CreateModelRequestSchema,
-} from '@mobimatch/api-contracts';
+import { CreateIssueReportRequestSchema } from '@mobimatch/api-contracts';
 import { getDb } from '../../db';
-import { issueReports, modelRequests, users } from '../../db/schema';
+import { issueReports, users } from '../../db/schema';
 import { eq } from 'drizzle-orm';
 
 export const reportRoutes: FastifyPluginAsync = async (server: FastifyInstance) => {
-  // Middleware to authenticate user
   const authenticate = async (req: any, reply: any) => {
     try {
       await req.jwtVerify();
@@ -40,7 +36,7 @@ export const reportRoutes: FastifyPluginAsync = async (server: FastifyInstance) 
     }
   };
 
-  // POST /v1/reports (Compatibility issue report)
+  // POST /v1/reports (Category / entry issue report)
   server.post(
     '/v1/reports',
     {
@@ -71,8 +67,7 @@ export const reportRoutes: FastifyPluginAsync = async (server: FastifyInstance) 
           userId: req.user.userId,
           type: parseResult.data.type,
           categoryId: parseResult.data.categoryId || null,
-          modelId: parseResult.data.modelId || null,
-          groupId: parseResult.data.groupId || null,
+          entryId: parseResult.data.entryId || null,
           description: parseResult.data.description || null,
           status: 'open',
         })
@@ -85,50 +80,4 @@ export const reportRoutes: FastifyPluginAsync = async (server: FastifyInstance) 
       });
     }
   );
-
-  // POST /v1/model-requests (Missing mobile model request)
-  server.post(
-    '/v1/model-requests',
-    {
-      preHandler: authenticate,
-      config: {
-        rateLimit: {
-          max: 20,
-          timeWindow: '1 minute',
-        },
-      },
-    },
-    async (req, reply) => {
-      const parseResult = CreateModelRequestSchema.safeParse(req.body);
-      if (!parseResult.success) {
-        return reply.status(400).send({
-          error: {
-            code: 'INVALID_MODEL_REQUEST_DATA',
-            message: parseResult.error.errors.map((e) => e.message).join(', '),
-            requestId: req.id,
-          },
-        });
-      }
-
-      const db = getDb();
-      const [created] = await db
-        .insert(modelRequests)
-        .values({
-          userId: req.user.userId,
-          brandNameSubmitted: parseResult.data.brandName.trim(),
-          modelNameSubmitted: parseResult.data.modelName.trim(),
-          modelNumberSubmitted: parseResult.data.modelNumber?.trim() || null,
-          notes: parseResult.data.notes?.trim() || null,
-          status: 'pending',
-        })
-        .returning();
-
-      return reply.status(201).send({
-        success: true,
-        requestId: created.id,
-        status: created.status,
-      });
-    }
-  );
 };
-

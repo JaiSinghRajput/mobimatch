@@ -9,7 +9,6 @@ import {
   ActivityIndicator,
   StatusBar,
   Alert,
-  Platform,
   Linking,
   Image,
 } from 'react-native';
@@ -25,21 +24,13 @@ import { userApi } from './src/api/client';
 import { colors, spacing, typography } from './src/theme';
 import { GoogleAdBanner } from './src/components/GoogleAdBanner';
 import {
-  CompatibilityResult,
-  ModelSearchItem,
+  Category,
+  CategoryEntry,
   AppConfigResponse,
+  IssueReportType,
 } from '@mobimatch/api-contracts';
 
-type Screen =
-  | 'home'
-  | 'browse_brands'
-  | 'brand_models'
-  | 'browse_categories'
-  | 'compatibility_result'
-  | 'no_compatibility'
-  | 'report_issue'
-  | 'request_model'
-  | 'profile';
+type Screen = 'home' | 'category' | 'report_issue' | 'profile';
 
 const APP_VERSION = '1.0.0';
 
@@ -62,7 +53,7 @@ function UserAppContent() {
   const [appConfig, setAppConfig] = useState<AppConfigResponse | null>(null);
   const [currentScreen, setCurrentScreen] = useState<Screen>('home');
 
-  // Profile Form States
+  // Demo & Profile Form States
   const [demoEmailInput, setDemoEmailInput] = useState('test@mobimatch.local');
   const [phoneInput, setPhoneInput] = useState('');
   const [shopNameInput, setShopNameInput] = useState('');
@@ -70,47 +61,29 @@ function UserAppContent() {
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
 
-  // Profile Edit Modal / Inline States
+  // Profile Edit States
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [editPhone, setEditPhone] = useState('');
   const [editShopName, setEditShopName] = useState('');
   const [editCity, setEditCity] = useState('');
 
-  // Global Home Search States
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<ModelSearchItem[]>([]);
-  const [categorySearchResults, setCategorySearchResults] = useState<any[]>([]);
-
-  // In-Screen Live Filter Search States
-  const [brandSearch, setBrandSearch] = useState('');
+  // Home Screen: Categories & Category-Name Search
+  const [categories, setCategories] = useState<Category[]>([]);
   const [categorySearch, setCategorySearch] = useState('');
-  const [modelSearch, setModelSearch] = useState('');
 
-  // Catalog Data
-  const [brands, setBrands] = useState<any[]>([]);
-  const [categories, setCategories] = useState<any[]>([]);
-  const [selectedBrand, setSelectedBrand] = useState<any | null>(null);
-  const [brandModels, setBrandModels] = useState<any[]>([]);
-
-  // Compatibility Selection States
-  const [selectedModel, setSelectedModel] = useState<any | null>(null);
-  const [selectedCategory, setSelectedCategory] = useState<any | null>(null);
-  const [compatResult, setCompatResult] = useState<CompatibilityResult | null>(null);
-  const [copiedNotice, setCopiedNotice] = useState(false);
+  // Category Screen: Selected Category & Scoped Plain-Text Entries
+  const [selectedCategory, setSelectedCategory] = useState<Category | null>(null);
+  const [entries, setEntries] = useState<CategoryEntry[]>([]);
+  const [entriesLoading, setEntriesLoading] = useState<boolean>(false);
+  const [entrySearch, setEntrySearch] = useState('');
+  const [copiedEntryId, setCopiedEntryId] = useState<string | null>(null);
 
   // Issue Report Form States
-  const [reportType, setReportType] = useState<
-    'incorrect_compatibility' | 'wrong_mobile_model' | 'missing_compatible_model' | 'other'
-  >('incorrect_compatibility');
+  const [reportType, setReportType] = useState<IssueReportType>('incorrect_information');
   const [reportDescription, setReportDescription] = useState('');
+  const [reportEntryId, setReportEntryId] = useState<string | null>(null);
 
-  // Missing Model Request Form States
-  const [reqBrandName, setReqBrandName] = useState('');
-  const [reqModelName, setReqModelName] = useState('');
-  const [reqModelNumber, setReqModelNumber] = useState('');
-  const [reqNotes, setReqNotes] = useState('');
-
-  // Initial Config & Session Restoration (single atomic startup transition)
+  // Initial Config & Session Restoration
   useEffect(() => {
     let active = true;
     Promise.allSettled([userApi.getAppConfig(), userApi.restoreSession()]).then(
@@ -130,63 +103,23 @@ function UserAppContent() {
     };
   }, []);
 
-  // When user is authenticated, preload brands & categories so search & browsing are instant
-  useEffect(() => {
-    if (currentUser) {
-      loadBrands();
-      loadCategories();
-      // Initialize edit fields
-      setEditPhone(currentUser.phone || '');
-      setEditShopName(currentUser.shopName || '');
-      setEditCity(currentUser.city || '');
-    }
-  }, [currentUser]);
-
-  // Global Home Search Effect: Handles both Model Search and Category Search
-  useEffect(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) {
-      setSearchResults([]);
-      setCategorySearchResults([]);
-      return;
-    }
-
-    // 1. Filter local categories immediately (zero latency)
-    if (categories.length > 0) {
-      const matchedCats = categories.filter((c) =>
-        c.name.toLowerCase().includes(q)
-      );
-      setCategorySearchResults(matchedCats);
-    }
-
-    // 2. Debounce backend models search (280ms) with stale-response guard
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      try {
-        const results = await userApi.searchModels(q);
-        if (!cancelled) {
-          setSearchResults(results);
-        }
-      } catch (err: any) {
-        if (!cancelled) {
-          console.warn('Search error:', err.message);
-        }
-      }
-    }, 280);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [searchQuery, categories]);
-
-  // Configure Google Sign-In on mount
+  // Configure Google Sign-In
   useEffect(() => {
     GoogleSignin.configure({
       webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || undefined,
       offlineAccess: false,
     });
   }, []);
+
+  // Preload active categories when authenticated
+  useEffect(() => {
+    if (currentUser) {
+      loadCategories();
+      setEditPhone(currentUser.phone || '');
+      setEditShopName(currentUser.shopName || '');
+      setEditCity(currentUser.city || '');
+    }
+  }, [currentUser]);
 
   // Auth Handler (Native Google Sign-In)
   const handleSignIn = async () => {
@@ -203,9 +136,7 @@ function UserAppContent() {
     try {
       await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
       const response = await GoogleSignin.signIn();
-      if (!isSuccessResponse(response)) {
-        return;
-      }
+      if (!isSuccessResponse(response)) return;
 
       const idToken = response.data.idToken;
       if (!idToken) {
@@ -217,15 +148,16 @@ function UserAppContent() {
       setCurrentUser(res.user);
     } catch (err: any) {
       if (isErrorWithCode(err)) {
-        if (err.code === statusCodes.SIGN_IN_CANCELLED) {
-          return;
-        }
+        if (err.code === statusCodes.SIGN_IN_CANCELLED) return;
         if (err.code === statusCodes.IN_PROGRESS) {
           Alert.alert('Sign In', 'Google Sign-In is already in progress.');
           return;
         }
         if (err.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
-          Alert.alert('Play Services Required', 'Google Play Services is not available or needs an update.');
+          Alert.alert(
+            'Play Services Required',
+            'Google Play Services is not available or needs an update.'
+          );
           return;
         }
       }
@@ -235,14 +167,16 @@ function UserAppContent() {
     }
   };
 
-  // Complete Profile Handler
   const handleCompleteProfile = async () => {
     if (!phoneInput.trim() || !shopNameInput.trim() || !cityInput.trim()) {
       Alert.alert('Incomplete Profile', 'Please fill in all profile fields');
       return;
     }
     if (!termsAccepted || !privacyAccepted) {
-      Alert.alert('Legal Acceptance Required', 'Please accept both Terms & Conditions and Privacy Policy');
+      Alert.alert(
+        'Legal Acceptance Required',
+        'Please accept both Terms & Conditions and Privacy Policy'
+      );
       return;
     }
 
@@ -263,13 +197,11 @@ function UserAppContent() {
     }
   };
 
-  // Update Profile Handler (From Profile Screen)
   const handleSaveProfile = async () => {
     if (!editPhone.trim() || !editShopName.trim() || !editCity.trim()) {
       Alert.alert('Required Fields', 'Please fill in phone, shop name, and city');
       return;
     }
-
     setLoading(true);
     try {
       const updated = await userApi.updateProfile({
@@ -279,103 +211,18 @@ function UserAppContent() {
       });
       setCurrentUser(updated);
       setIsEditingProfile(false);
-      Alert.alert('Success', 'Profile details updated successfully');
+      Alert.alert('Success', 'Your workshop profile has been updated.');
     } catch (err: any) {
-      Alert.alert('Update Failed', err.message || 'Could not update profile');
+      Alert.alert('Update Error', err.message || 'Failed to update profile');
     } finally {
       setLoading(false);
     }
   };
 
-  // Data Fetchers
-  const loadBrands = async () => {
-    try {
-      const data = await userApi.getBrands();
-      setBrands(data);
-    } catch (err: any) {
-      console.warn(err.message);
-    }
-  };
-
-  const loadCategories = async () => {
-    try {
-      const data = await userApi.getCategories();
-      setCategories(data);
-    } catch (err: any) {
-      console.warn(err.message);
-    }
-  };
-
-  const handleSelectBrand = async (brand: any) => {
-    setSelectedBrand(brand);
-    setModelSearch('');
-    setLoading(true);
-    try {
-      const data = await userApi.getBrandModels(brand.id);
-      setBrandModels(data);
-      setCurrentScreen('brand_models');
-    } catch (err: any) {
-      Alert.alert('Error', err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Compatibility Check
-  const checkCompatibility = async (model: any, category: any) => {
-    setSelectedModel(model);
-    setSelectedCategory(category);
-    setLoading(true);
-
-    try {
-      const res = await userApi.getCompatibility(model.id || model.modelId, category.id);
-      setCompatResult(res);
-      setCurrentScreen('compatibility_result');
-    } catch (err: any) {
-      if (err.code === 'NO_COMPATIBILITY_FOUND' || err.status === 404) {
-        setCompatResult(null);
-        setCurrentScreen('no_compatibility');
-      } else {
-        Alert.alert('Notice', err.message || 'Could not fetch compatibility');
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Copy List Action
-  const handleCopyList = async () => {
-    if (!compatResult) return;
-    const textLines = [
-      `MobiMatch Compatibility: ${compatResult.categoryName}`,
-      `Target Model: ${compatResult.selectedModel.brandName} ${compatResult.selectedModel.modelName}`,
-      `Total Compatible Models: ${compatResult.totalCount}`,
-      '----------------------------------------',
-      ...compatResult.models.map((m) => `${m.brandName} — ${m.modelName}${m.modelNumber ? ` (${m.modelNumber})` : ''}`),
-      '----------------------------------------',
-      'Shared via MobiMatch by Jhankar Mobile',
-    ];
-    const fullText = textLines.join('\n');
-
-    try {
-      await Clipboard.setStringAsync(fullText);
-    } catch (err: any) {
-      console.warn('Clipboard write error:', err.message);
-    }
-
-    setCopiedNotice(true);
-    setTimeout(() => setCopiedNotice(false), 3000);
-    Alert.alert(
-      'Copied to Clipboard ✓',
-      `Compatible models list has been copied to your clipboard.\n\nYou can now paste it into WhatsApp, messages, or notes.`
-    );
-  };
-
-  // Account Deletion
   const handleDeleteAccount = () => {
     Alert.alert(
-      'Delete Account',
-      'Are you sure you want to permanently delete your MobiMatch account? This action cannot be undone.',
+      'Delete Account Permanently',
+      'This will deactivate and anonymize your account and revoke all sessions. This action cannot be undone.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -385,9 +232,9 @@ function UserAppContent() {
             setLoading(true);
             try {
               await userApi.deleteAccount();
-              Alert.alert('Account Deleted', 'Your account and personal session data have been deleted.');
+              await GoogleSignin.signOut().catch(() => {});
               setCurrentUser(null);
-              setCurrentScreen('home');
+              Alert.alert('Account Deleted', 'Your account has been permanently deleted.');
             } catch (err: any) {
               Alert.alert('Error', err.message || 'Failed to delete account');
             } finally {
@@ -399,28 +246,58 @@ function UserAppContent() {
     );
   };
 
-  // Filtered lists for in-screen searches
-  const filteredBrands = useMemo(() => {
-    if (!brandSearch.trim()) return brands;
-    const q = brandSearch.trim().toLowerCase();
-    return brands.filter((b) => b.name.toLowerCase().includes(q));
-  }, [brands, brandSearch]);
+  const loadCategories = async () => {
+    try {
+      const data = await userApi.getCategories();
+      setCategories(Array.isArray(data) ? data : []);
+    } catch (err: any) {
+      Alert.alert('Error', err.message || 'Failed to load categories');
+    }
+  };
 
+  const openCategory = async (category: Category) => {
+    setSelectedCategory(category);
+    setEntrySearch('');
+    setEntries([]);
+    setCurrentScreen('category');
+    setEntriesLoading(true);
+    try {
+      const data = await userApi.getCategoryEntries(category.id);
+      setEntries(Array.isArray(data) ? data : []);
+    } catch (err: any) {
+      Alert.alert('Error', err.message || 'Failed to load entries');
+    } finally {
+      setEntriesLoading(false);
+    }
+  };
+
+  // Copy complete original plain-text entry (never split or modified)
+  const handleCopyEntry = async (entry: CategoryEntry) => {
+    try {
+      await Clipboard.setStringAsync(entry.content);
+      setCopiedEntryId(entry.id);
+      setTimeout(() => {
+        setCopiedEntryId((prev) => (prev === entry.id ? null : prev));
+      }, 2200);
+    } catch {
+      Alert.alert('Copy Error', 'Unable to copy to clipboard.');
+    }
+  };
+
+  // Alphabetical Category Filtering (Home Screen searches ONLY category names)
   const filteredCategories = useMemo(() => {
-    if (!categorySearch.trim()) return categories;
     const q = categorySearch.trim().toLowerCase();
-    return categories.filter((c) => c.name.toLowerCase().includes(q));
+    const sorted = [...categories].sort((a, b) => a.name.localeCompare(b.name));
+    if (!q) return sorted;
+    return sorted.filter((c) => c.name.toLowerCase().includes(q));
   }, [categories, categorySearch]);
 
-  const filteredBrandModels = useMemo(() => {
-    if (!modelSearch.trim()) return brandModels;
-    const q = modelSearch.trim().toLowerCase();
-    return brandModels.filter(
-      (m) =>
-        m.name.toLowerCase().includes(q) ||
-        (m.modelNumber && m.modelNumber.toLowerCase().includes(q))
-    );
-  }, [brandModels, modelSearch]);
+  // Category-Scoped Entry Filtering (Category Screen searches ONLY entries in selected category)
+  const filteredEntries = useMemo(() => {
+    const q = entrySearch.trim().toLowerCase();
+    if (!q) return entries;
+    return entries.filter((e) => e.content.toLowerCase().includes(q));
+  }, [entries, entrySearch]);
 
   // ==========================================
   // Render: Maintenance Screen
@@ -430,7 +307,7 @@ function UserAppContent() {
       <SafeAreaView style={styles.container}>
         <View style={styles.centerCard}>
           <Text style={[typography.h1, { color: colors.warning, marginBottom: 12 }]}>
-            Under Maintenance
+            Maintenance Mode
           </Text>
           <Text style={[typography.body, { textAlign: 'center' }]}>
             {appConfig.maintenanceMessage}
@@ -451,7 +328,7 @@ function UserAppContent() {
             Update Required
           </Text>
           <Text style={[typography.bodySecondary, { textAlign: 'center', marginBottom: 24 }]}>
-            A newer version ({appConfig.latestUserAppVersion}) of MobiMatch is required to continue. Please update your app.
+            A newer version ({appConfig.latestUserAppVersion}) of MobiMatch is required to continue.
           </Text>
           <TouchableOpacity
             style={[styles.button, { backgroundColor: colors.primary }]}
@@ -503,11 +380,9 @@ function UserAppContent() {
           <Text style={[typography.h1, { color: colors.primary, marginBottom: 4 }]}>
             MobiMatch
           </Text>
-          <Text style={styles.brandingSubtitle}>
-            Mobimatch by jhankar mobile
-          </Text>
+          <Text style={styles.brandingSubtitle}>Mobimatch by jhankar mobile</Text>
           <Text style={[typography.bodySecondary, { textAlign: 'center', marginBottom: 28 }]}>
-            Find mobile spare-part compatibility groups for phone repairs
+            Search spare-part compatibility lists by category in seconds
           </Text>
 
           <TouchableOpacity
@@ -531,7 +406,15 @@ function UserAppContent() {
           </TouchableOpacity>
 
           {appConfig?.demoMode && (
-            <View style={{ width: '100%', marginTop: 22, paddingTop: 18, borderTopWidth: 1, borderTopColor: colors.border }}>
+            <View
+              style={{
+                width: '100%',
+                marginTop: 22,
+                paddingTop: 18,
+                borderTopWidth: 1,
+                borderTopColor: colors.border,
+              }}
+            >
               <Text style={[styles.label, { textAlign: 'center', marginBottom: 8 }]}>
                 Demo / Reviewer Access
               </Text>
@@ -566,7 +449,6 @@ function UserAppContent() {
           )}
         </View>
 
-        {/* Footer Branding */}
         <View style={styles.appFooter}>
           <Text style={styles.footerText}>
             crafted by{' '}
@@ -583,21 +465,19 @@ function UserAppContent() {
   }
 
   // ==========================================
-  // Render: Mandatory Profile Completion Screen
+  // Render: Profile Completion Screen
   // ==========================================
   if (!currentUser.isProfileComplete) {
     return (
       <SafeAreaView style={styles.container}>
-        <ScrollView style={{ padding: spacing.md }}>
-          <Text style={[typography.h2, { color: colors.primary, marginBottom: 8 }]}>
-            Complete Your Profile
-          </Text>
-          <Text style={[typography.bodySecondary, { marginBottom: 20 }]}>
-            Please fill in your workshop details before accessing compatibility search.
+        <ScrollView contentContainerStyle={styles.scrollCenter}>
+          <Text style={[typography.h1, { marginBottom: 8 }]}>Complete Your Profile</Text>
+          <Text style={[typography.bodySecondary, { marginBottom: 24 }]}>
+            Welcome, {currentUser.name}. Please complete your workshop details to continue.
           </Text>
 
           <View style={styles.inputGroup}>
-            <Text style={styles.label}>Phone Number</Text>
+            <Text style={styles.label}>Phone Number *</Text>
             <TextInput
               style={styles.input}
               placeholder="+91 9876543210"
@@ -608,7 +488,7 @@ function UserAppContent() {
           </View>
 
           <View style={styles.inputGroup}>
-            <Text style={styles.label}>Mobile Repair Shop / Business Name</Text>
+            <Text style={styles.label}>Shop / Business Name *</Text>
             <TextInput
               style={styles.input}
               placeholder="e.g. Star Mobile Care"
@@ -618,7 +498,7 @@ function UserAppContent() {
           </View>
 
           <View style={styles.inputGroup}>
-            <Text style={styles.label}>City</Text>
+            <Text style={styles.label}>City *</Text>
             <TextInput
               style={styles.input}
               placeholder="e.g. Mumbai"
@@ -627,7 +507,6 @@ function UserAppContent() {
             />
           </View>
 
-          {/* Legal Checkboxes */}
           <View style={styles.checkboxRow}>
             <TouchableOpacity
               style={[styles.checkbox, termsAccepted && styles.checkboxActive]}
@@ -643,7 +522,9 @@ function UserAppContent() {
               <Text
                 style={{ color: colors.primary, fontWeight: '600', textDecorationLine: 'underline' }}
                 onPress={() => {
-                  const url = appConfig?.termsUrl || 'https://mobimatch-backend-gw7a.onrender.com/legal/terms';
+                  const url =
+                    appConfig?.termsUrl ||
+                    'https://mobimatch-backend-gw7a.onrender.com/terms';
                   Linking.openURL(url).catch(() =>
                     Alert.alert('Unable to Open Link', 'Could not open Terms & Conditions.')
                   );
@@ -669,7 +550,9 @@ function UserAppContent() {
               <Text
                 style={{ color: colors.primary, fontWeight: '600', textDecorationLine: 'underline' }}
                 onPress={() => {
-                  const url = appConfig?.privacyPolicyUrl || 'https://mobimatch-backend-gw7a.onrender.com/legal/privacy';
+                  const url =
+                    appConfig?.privacyPolicyUrl ||
+                    'https://mobimatch-backend-gw7a.onrender.com/privacy';
                   Linking.openURL(url).catch(() =>
                     Alert.alert('Unable to Open Link', 'Could not open Privacy Policy.')
                   );
@@ -688,9 +571,7 @@ function UserAppContent() {
             {loading ? (
               <ActivityIndicator color="#fff" />
             ) : (
-              <Text style={[typography.button, { color: '#fff' }]}>
-                Complete Registration
-              </Text>
+              <Text style={[typography.button, { color: '#fff' }]}>Complete Registration</Text>
             )}
           </TouchableOpacity>
         </ScrollView>
@@ -711,7 +592,8 @@ function UserAppContent() {
           style={{ flexDirection: 'row', alignItems: 'center' }}
           onPress={() => {
             setCurrentScreen('home');
-            setSearchQuery('');
+            setSelectedCategory(null);
+            setEntrySearch('');
           }}
         >
           <Text style={[typography.h2, { color: colors.primary, fontWeight: '800' }]}>
@@ -724,7 +606,8 @@ function UserAppContent() {
             style={styles.headerHomeBtn}
             onPress={() => {
               setCurrentScreen('home');
-              setSearchQuery('');
+              setSelectedCategory(null);
+              setEntrySearch('');
             }}
           >
             <Text style={styles.headerHomeBtnText}>← Home</Text>
@@ -746,697 +629,273 @@ function UserAppContent() {
         )}
       </View>
 
-      <ScrollView style={styles.scrollContent} keyboardShouldPersistTaps="handled">
-        {/* Screen 1: Home Screen with Unified Search */}
+      {/* Main Content */}
+      <ScrollView style={styles.content} keyboardShouldPersistTaps="handled">
+        {/* Screen 1: Home Screen (Categories Browse + Category Name Search) */}
         {currentScreen === 'home' && (
           <View>
-            {/* Global Search Bar */}
-            <View style={styles.searchBar}>
+            <View style={styles.brandHeroHeader}>
+              <Text style={styles.brandHeroTitle}>MobiMatch</Text>
+              <Text style={styles.brandHeroTagline}>Mobimatch by jhankar mobile</Text>
+            </View>
+
+            {/* Search Categories Input */}
+            <View style={styles.searchBarContainer}>
               <Text style={styles.searchIcon}>🔍</Text>
               <TextInput
                 style={styles.searchInput}
-                placeholder="Search phone model or spare-part category..."
-                placeholderTextColor={colors.textMuted}
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-                returnKeyType="search"
-              />
-              {searchQuery.length > 0 && (
-                <TouchableOpacity onPress={() => setSearchQuery('')} style={styles.clearBtn}>
-                  <Text style={styles.clearBtnText}>✕</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-
-            {/* Subtitle Branding right below search bar */}
-            <Text style={styles.brandingSubtitle}>
-              Mobimatch by jhankar mobile
-            </Text>
-
-            {/* Google AdMob Banner on Home Screen */}
-            <GoogleAdBanner placement="home" />
-
-            {/* Combined Search Suggestions Dropdown */}
-            {(categorySearchResults.length > 0 || searchResults.length > 0) && (
-              <View style={styles.suggestionsBox}>
-                {/* 1. Category Suggestions */}
-                {categorySearchResults.length > 0 && (
-                  <View style={styles.suggestionSection}>
-                    <Text style={styles.suggestionSectionTitle}>
-                      📂 Spare-Part Categories ({categorySearchResults.length}):
-                    </Text>
-                    {categorySearchResults.map((cat) => (
-                      <TouchableOpacity
-                        key={`cat-${cat.id}`}
-                        style={styles.suggestionCategoryItem}
-                        onPress={() => {
-                          setSelectedCategory(cat);
-                          setSearchQuery('');
-                          loadBrands();
-                          setCurrentScreen('browse_brands');
-                        }}
-                      >
-                        <Text style={styles.suggestionCategoryIcon}>📦</Text>
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.suggestionCategoryText}>{cat.name}</Text>
-                          <Text style={styles.suggestionSubtext}>
-                            Tap to browse phone brands for this part
-                          </Text>
-                        </View>
-                        <Text style={styles.suggestionArrow}>→</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                )}
-
-                {/* Divider between Categories and Models */}
-                {categorySearchResults.length > 0 && searchResults.length > 0 && (
-                  <View style={styles.suggestionDivider} />
-                )}
-
-                {/* 2. Model Suggestions */}
-                {searchResults.length > 0 && (
-                  <View style={styles.suggestionSection}>
-                    <Text style={styles.suggestionSectionTitle}>
-                      📱 Mobile Models ({searchResults.length}):
-                    </Text>
-                    {searchResults.map((item) => (
-                      <TouchableOpacity
-                        key={`model-${item.id}`}
-                        style={styles.suggestionModelItem}
-                        onPress={() => {
-                          setSelectedModel(item);
-                          setSearchQuery('');
-                          loadCategories();
-                          setCategorySearch('');
-                          setCurrentScreen('browse_categories');
-                        }}
-                      >
-                        <Text style={styles.suggestionModelIcon}>📱</Text>
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.suggestionModelTitle}>
-                            {item.brandName} {item.name}
-                          </Text>
-                          {item.modelNumber ? (
-                            <Text style={styles.suggestionSubtext}>
-                              Model No: {item.modelNumber}
-                            </Text>
-                          ) : null}
-                        </View>
-                        <Text style={styles.suggestionArrow}>→</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                )}
-              </View>
-            )}
-
-            {/* Empty search notice */}
-            {searchQuery.trim().length > 1 &&
-              categorySearchResults.length === 0 &&
-              searchResults.length === 0 && (
-                <View style={styles.noSearchBox}>
-                  <Text style={styles.noSearchText}>
-                    No models or categories found for "{searchQuery}".
-                  </Text>
-                  <TouchableOpacity
-                    style={styles.noSearchBtn}
-                    onPress={() => {
-                      setReqModelName(searchQuery);
-                      setCurrentScreen('request_model');
-                    }}
-                  >
-                    <Text style={styles.noSearchBtnText}>+ Request This Model</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-
-            {/* Browse Catalog Options */}
-            <Text style={[typography.h3, { marginTop: 18, marginBottom: 12 }]}>
-              Browse Spare-Parts
-            </Text>
-
-            <TouchableOpacity
-              style={styles.browseCard}
-              onPress={() => {
-                loadBrands();
-                setBrandSearch('');
-                setCurrentScreen('browse_brands');
-              }}
-            >
-              <View style={styles.browseCardHeader}>
-                <Text style={styles.browseCardEmoji}>🏷️</Text>
-                <View style={{ flex: 1 }}>
-                  <Text style={typography.h3}>Browse by Brand (A–Z)</Text>
-                  <Text style={typography.bodySecondary}>
-                    Select mobile phone brand, then choose model
-                  </Text>
-                </View>
-                <Text style={styles.browseChevron}>›</Text>
-              </View>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.browseCard}
-              onPress={() => {
-                loadCategories();
-                setCategorySearch('');
-                setSelectedModel(null);
-                setCurrentScreen('browse_categories');
-              }}
-            >
-              <View style={styles.browseCardHeader}>
-                <Text style={styles.browseCardEmoji}>📂</Text>
-                <View style={{ flex: 1 }}>
-                  <Text style={typography.h3}>Browse by Category (A–Z)</Text>
-                  <Text style={typography.bodySecondary}>
-                    Select spare part category first (Display, Battery, Charging Flex...)
-                  </Text>
-                </View>
-                <Text style={styles.browseChevron}>›</Text>
-              </View>
-            </TouchableOpacity>
-
-            {/* Technician Quick Actions Card */}
-            <Text style={[typography.h3, { marginTop: 18, marginBottom: 12 }]}>
-              Technician Tools & Feedback
-            </Text>
-
-            <View style={styles.quickActionsContainer}>
-              <TouchableOpacity
-                style={styles.quickActionItem}
-                onPress={() => setCurrentScreen('request_model')}
-              >
-                <Text style={styles.quickActionEmoji}>📱</Text>
-                <Text style={styles.quickActionTitle}>Request Model</Text>
-                <Text style={styles.quickActionSub}>Can't find a phone?</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.quickActionItem}
-                onPress={() => setCurrentScreen('report_issue')}
-              >
-                <Text style={styles.quickActionEmoji}>⚠️</Text>
-                <Text style={styles.quickActionTitle}>Report Issue</Text>
-                <Text style={styles.quickActionSub}>Report wrong part info</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        )}
-
-        {/* Screen 2: Browse Brands (with In-Screen Live Filter) */}
-        {currentScreen === 'browse_brands' && (
-          <View>
-            <TouchableOpacity
-              style={styles.backBtn}
-              onPress={() => setCurrentScreen('home')}
-            >
-              <Text style={{ color: colors.primary, fontWeight: '700' }}>← Back to Home</Text>
-            </TouchableOpacity>
-
-            <Text style={[typography.h2, { marginBottom: 4 }]}>Brands (A–Z)</Text>
-            <Text style={[typography.bodySecondary, { marginBottom: 12 }]}>
-              {selectedCategory
-                ? `Choose a brand for ${selectedCategory.name}`
-                : 'Select your mobile phone brand to explore compatible models'}
-            </Text>
-
-            {/* In-Screen Search Bar for Brands */}
-            <View style={styles.subSearchBar}>
-              <Text style={styles.subSearchIcon}>🔍</Text>
-              <TextInput
-                style={styles.subSearchInput}
-                placeholder="Filter brands (e.g. Samsung, Xiaomi, Vivo)..."
-                placeholderTextColor={colors.textMuted}
-                value={brandSearch}
-                onChangeText={setBrandSearch}
-              />
-              {brandSearch.length > 0 && (
-                <TouchableOpacity onPress={() => setBrandSearch('')} style={styles.subClearBtn}>
-                  <Text style={styles.subClearBtnText}>✕</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-
-            <Text style={styles.filterCountText}>
-              Showing {filteredBrands.length} of {brands.length} brands
-            </Text>
-
-            {filteredBrands.length === 0 ? (
-              <View style={styles.noFilterBox}>
-                <Text style={styles.noFilterText}>No brands match "{brandSearch}".</Text>
-              </View>
-            ) : (
-              filteredBrands.map((b) => (
-                <TouchableOpacity
-                  key={b.id}
-                  style={styles.listItem}
-                  onPress={() => handleSelectBrand(b)}
-                >
-                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <View style={styles.itemAvatar}>
-                      <Text style={styles.itemAvatarText}>
-                        {b.name.charAt(0).toUpperCase()}
-                      </Text>
-                    </View>
-                    <Text style={[typography.h3, { fontSize: 16, marginLeft: 12 }]}>
-                      {b.name}
-                    </Text>
-                  </View>
-                  <Text style={{ color: colors.textMuted, fontSize: 18 }}>→</Text>
-                </TouchableOpacity>
-              ))
-            )}
-          </View>
-        )}
-
-        {/* Screen 3: Brand Models (with In-Screen Live Filter & Catalog Ad) */}
-        {currentScreen === 'brand_models' && (
-          <View>
-            <TouchableOpacity
-              style={styles.backBtn}
-              onPress={() => setCurrentScreen('browse_brands')}
-            >
-              <Text style={{ color: colors.primary, fontWeight: '700' }}>← Back to Brands</Text>
-            </TouchableOpacity>
-
-            <Text style={[typography.h2, { marginBottom: 4 }]}>
-              {selectedBrand?.name} Models
-            </Text>
-            <Text style={[typography.bodySecondary, { marginBottom: 12 }]}>
-              Select a model to view its spare-part compatibility
-            </Text>
-
-            {/* In-Screen Search Bar for Models */}
-            <View style={styles.subSearchBar}>
-              <Text style={styles.subSearchIcon}>🔍</Text>
-              <TextInput
-                style={styles.subSearchInput}
-                placeholder="Filter models (e.g. Note 10, A52, RMX)..."
-                placeholderTextColor={colors.textMuted}
-                value={modelSearch}
-                onChangeText={setModelSearch}
-              />
-              {modelSearch.length > 0 && (
-                <TouchableOpacity onPress={() => setModelSearch('')} style={styles.subClearBtn}>
-                  <Text style={styles.subClearBtnText}>✕</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-
-            {/* Catalog Google Ad Banner */}
-            <GoogleAdBanner placement="catalog" />
-
-            <Text style={styles.filterCountText}>
-              Showing {filteredBrandModels.length} of {brandModels.length} models
-            </Text>
-
-            {filteredBrandModels.length === 0 ? (
-              <View style={styles.noFilterBox}>
-                <Text style={styles.noFilterText}>No models match "{modelSearch}".</Text>
-                <TouchableOpacity
-                  style={[styles.button, { backgroundColor: colors.primary, marginTop: 12 }]}
-                  onPress={() => {
-                    setReqBrandName(selectedBrand?.name || '');
-                    setReqModelName(modelSearch);
-                    setCurrentScreen('request_model');
-                  }}
-                >
-                  <Text style={[typography.button, { color: '#fff' }]}>
-                    + Request Missing Model
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            ) : (
-              filteredBrandModels.map((m) => (
-                <TouchableOpacity
-                  key={m.id}
-                  style={styles.listItem}
-                  onPress={() => {
-                    setSelectedModel(m);
-                    if (selectedCategory) {
-                      checkCompatibility(m, selectedCategory);
-                    } else {
-                      loadCategories();
-                      setCategorySearch('');
-                      setCurrentScreen('browse_categories');
-                    }
-                  }}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={[typography.h3, { fontSize: 16 }]}>{m.name}</Text>
-                    {m.modelNumber ? (
-                      <Text style={typography.caption}>Model No: {m.modelNumber}</Text>
-                    ) : null}
-                  </View>
-                  <Text style={{ color: colors.textMuted, fontSize: 18 }}>→</Text>
-                </TouchableOpacity>
-              ))
-            )}
-          </View>
-        )}
-
-        {/* Screen 4: Browse Categories (with In-Screen Live Filter) */}
-        {currentScreen === 'browse_categories' && (
-          <View>
-            <TouchableOpacity
-              style={styles.backBtn}
-              onPress={() => setCurrentScreen('home')}
-            >
-              <Text style={{ color: colors.primary, fontWeight: '700' }}>← Back</Text>
-            </TouchableOpacity>
-
-            <Text style={[typography.h2, { marginBottom: 4 }]}>
-              {selectedModel
-                ? `Part Category for ${selectedModel.brandName || selectedBrand?.name || ''} ${selectedModel.name}`
-                : 'Select Spare-Part Category'}
-            </Text>
-            <Text style={[typography.bodySecondary, { marginBottom: 12 }]}>
-              Alphabetical A–Z list of spare-part categories
-            </Text>
-
-            {/* In-Screen Search Bar for Categories */}
-            <View style={styles.subSearchBar}>
-              <Text style={styles.subSearchIcon}>🔍</Text>
-              <TextInput
-                style={styles.subSearchInput}
-                placeholder="Filter categories (e.g. Display, Battery, Charging)..."
+                placeholder="Search categories (e.g. Battery, Display)..."
                 placeholderTextColor={colors.textMuted}
                 value={categorySearch}
                 onChangeText={setCategorySearch}
               />
               {categorySearch.length > 0 && (
-                <TouchableOpacity onPress={() => setCategorySearch('')} style={styles.subClearBtn}>
-                  <Text style={styles.subClearBtnText}>✕</Text>
+                <TouchableOpacity
+                  onPress={() => setCategorySearch('')}
+                  style={styles.clearBtn}
+                >
+                  <Text style={styles.clearBtnText}>✕</Text>
                 </TouchableOpacity>
               )}
             </View>
 
-            <Text style={styles.filterCountText}>
-              Showing {filteredCategories.length} of {categories.length} categories
-            </Text>
+            {/* Home Advertisement Placement */}
+            <GoogleAdBanner placement="home" />
+
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, marginBottom: 10 }}>
+              <Text style={[typography.h3]}>Categories ({filteredCategories.length})</Text>
+              <TouchableOpacity onPress={loadCategories}>
+                <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700' }}>🔄 Refresh</Text>
+              </TouchableOpacity>
+            </View>
 
             {filteredCategories.length === 0 ? (
               <View style={styles.noFilterBox}>
-                <Text style={styles.noFilterText}>No categories match "{categorySearch}".</Text>
+                <Text style={styles.noFilterText}>
+                  {categories.length === 0
+                    ? 'No active categories available yet.'
+                    : `No categories match "${categorySearch}".`}
+                </Text>
               </View>
             ) : (
-              filteredCategories.map((c) => (
+              filteredCategories.map((cat) => (
                 <TouchableOpacity
-                  key={c.id}
+                  key={cat.id}
                   style={styles.listItem}
-                  onPress={() => {
-                    if (selectedModel) {
-                      checkCompatibility(selectedModel, c);
-                    } else {
-                      setSelectedCategory(c);
-                      loadBrands();
-                      setBrandSearch('');
-                      setCurrentScreen('browse_brands');
-                    }
-                  }}
+                  activeOpacity={0.75}
+                  onPress={() => openCategory(cat)}
                 >
-                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <Text style={{ fontSize: 20, marginRight: 12 }}>📦</Text>
-                    <Text style={[typography.h3, { fontSize: 16 }]}>{c.name}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                    <View style={styles.itemAvatar}>
+                      <Text style={styles.itemAvatarText}>📂</Text>
+                    </View>
+                    <View style={{ flex: 1, marginLeft: 12 }}>
+                      <Text style={{ fontWeight: '700', color: colors.textPrimary, fontSize: 15 }}>
+                        {cat.name}
+                      </Text>
+                      {cat.description ? (
+                        <Text style={[typography.caption, { marginTop: 2 }]} numberOfLines={1}>
+                          {cat.description}
+                        </Text>
+                      ) : null}
+                    </View>
                   </View>
-                  <Text style={{ color: colors.textMuted, fontSize: 18 }}>→</Text>
+                  <Text style={{ color: colors.primary, fontWeight: '700', fontSize: 16 }}>›</Text>
                 </TouchableOpacity>
               ))
             )}
           </View>
         )}
 
-        {/* Screen 5: Compatibility Result */}
-        {currentScreen === 'compatibility_result' && compatResult && (
+        {/* Screen 2: Dedicated Category Screen (Category-Scoped Plain-Text Entry Search) */}
+        {currentScreen === 'category' && selectedCategory && (
           <View>
-            <TouchableOpacity
-              style={styles.backBtn}
-              onPress={() => setCurrentScreen('home')}
-            >
-              <Text style={{ color: colors.primary, fontWeight: '700' }}>← Search Again</Text>
-            </TouchableOpacity>
-
-            <View style={styles.resultCard}>
-              <View style={styles.resultHeader}>
-                <View>
-                  <Text style={styles.resultBadgeCategory}>
-                    {compatResult.categoryName.toUpperCase()}
-                  </Text>
-                  <Text style={styles.resultTargetModel}>
-                    {compatResult.selectedModel.brandName}{' '}
-                    {compatResult.selectedModel.modelName}
-                  </Text>
-                </View>
-                <View style={styles.totalCountBadge}>
-                  <Text style={styles.totalCountNumber}>{compatResult.totalCount}</Text>
-                  <Text style={styles.totalCountLabel}>Compatible</Text>
-                </View>
-              </View>
-
-              <TouchableOpacity
-                style={[styles.button, { backgroundColor: colors.primary, marginVertical: 14 }]}
-                onPress={handleCopyList}
-              >
-                <Text style={[typography.button, { color: '#fff' }]}>
-                  {copiedNotice ? '✓ Copied to Clipboard!' : '📋 Copy Compatible Models List'}
-                </Text>
-              </TouchableOpacity>
-
-              {/* Google Ad on Results Screen */}
-              <GoogleAdBanner placement="results" />
-
-              <Text style={[typography.h3, { marginTop: 14, marginBottom: 8 }]}>
-                Compatible Models ({compatResult.totalCount}):
+            <Text style={[typography.h1, { marginBottom: 4 }]}>{selectedCategory.name}</Text>
+            {selectedCategory.description ? (
+              <Text style={[typography.bodySecondary, { marginBottom: 12 }]}>
+                {selectedCategory.description}
               </Text>
+            ) : null}
 
-              {compatResult.models.map((m) => (
-                <View key={m.modelId} style={styles.modelRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ fontWeight: '700', color: colors.textPrimary, fontSize: 15 }}>
-                      {m.brandName} — {m.modelName}
-                    </Text>
-                    {m.modelNumber ? (
-                      <Text style={typography.caption}>Model No: {m.modelNumber}</Text>
-                    ) : null}
-                  </View>
-                  <View style={styles.matchBadge}>
-                    <Text style={styles.matchBadgeText}>Match ✓</Text>
-                  </View>
-                </View>
-              ))}
-
-              <TouchableOpacity
-                style={[styles.outlineBtn, { marginTop: 18 }]}
-                onPress={() => setCurrentScreen('report_issue')}
-              >
-                <Text style={styles.outlineBtnText}>⚠️ Report Inaccurate Information</Text>
-              </TouchableOpacity>
+            {/* Search Entries ONLY within selected category */}
+            <View style={styles.subSearchBar}>
+              <Text style={styles.subSearchIcon}>🔍</Text>
+              <TextInput
+                style={styles.subSearchInput}
+                placeholder={`Search inside ${selectedCategory.name}...`}
+                placeholderTextColor={colors.textMuted}
+                value={entrySearch}
+                onChangeText={setEntrySearch}
+              />
+              {entrySearch.length > 0 && (
+                <TouchableOpacity onPress={() => setEntrySearch('')} style={styles.subClearBtn}>
+                  <Text style={styles.subClearBtnText}>✕</Text>
+                </TouchableOpacity>
+              )}
             </View>
+
+            {/* Category / Search Results Advertisement Placement (Never inside an entry) */}
+            <GoogleAdBanner placement={entrySearch.trim() ? 'results' : 'catalog'} />
+
+            {entriesLoading ? (
+              <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 28 }} />
+            ) : entries.length === 0 ? (
+              <View style={styles.noFilterBox}>
+                <Text style={styles.noFilterText}>No entries available in this category.</Text>
+              </View>
+            ) : filteredEntries.length === 0 ? (
+              <View style={styles.noFilterBox}>
+                <Text style={styles.noFilterText}>No matching entries found.</Text>
+              </View>
+            ) : (
+              <View>
+                <Text style={styles.filterCountText}>
+                  Showing {filteredEntries.length} of {entries.length} entries
+                </Text>
+                {filteredEntries.map((entry) => {
+                  const isCopied = copiedEntryId === entry.id;
+                  return (
+                    <View key={entry.id} style={styles.entryCard}>
+                      {/* Complete Original Plain-Text Entry */}
+                      <Text style={styles.entryContentText}>{entry.content}</Text>
+                      <View style={styles.entryActionsRow}>
+                        <TouchableOpacity
+                          style={[
+                            styles.copyEntryBtn,
+                            isCopied && styles.copyEntryBtnActive,
+                          ]}
+                          onPress={() => handleCopyEntry(entry)}
+                        >
+                          <Text
+                            style={[
+                              styles.copyEntryBtnText,
+                              isCopied && { color: colors.successText },
+                            ]}
+                          >
+                            {isCopied ? '✓ Copied' : '📋 Copy'}
+                          </Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          style={styles.reportEntryBtn}
+                          onPress={() => {
+                            setReportEntryId(entry.id);
+                            setReportType('incorrect_information');
+                            setReportDescription('');
+                            setCurrentScreen('report_issue');
+                          }}
+                        >
+                          <Text style={styles.reportEntryBtnText}>⚠️ Report</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+
+            <TouchableOpacity
+              style={[styles.outlineBtn, { marginTop: 14 }]}
+              onPress={() => {
+                setReportEntryId(null);
+                setReportType('missing_entry');
+                setReportDescription('');
+                setCurrentScreen('report_issue');
+              }}
+            >
+              <Text style={styles.outlineBtnText}>⚠️ Report Missing or Wrong Entry</Text>
+            </TouchableOpacity>
           </View>
         )}
 
-        {/* Screen 6: No Compatibility Found */}
-        {currentScreen === 'no_compatibility' && (
-          <View style={styles.centerCard}>
-            <Text style={{ fontSize: 44, marginBottom: 12 }}>🔍</Text>
-            <Text style={[typography.h2, { color: colors.textPrimary, marginBottom: 8, textAlign: 'center' }]}>
-              No Compatibility Found
-            </Text>
-            <Text style={[typography.bodySecondary, { textAlign: 'center', marginBottom: 20 }]}>
-              Our administrators have not listed a compatibility group for{' '}
-              <Text style={{ fontWeight: '700', color: colors.textPrimary }}>
-                {selectedModel?.name}
-              </Text>{' '}
-              in {selectedCategory?.name || 'this category'} yet.
-            </Text>
-
-            {/* Google Ad Banner */}
-            <GoogleAdBanner placement="results" />
-
-            <TouchableOpacity
-              style={[styles.button, { backgroundColor: colors.warning, marginTop: 16, marginBottom: 10 }]}
-              onPress={() => setCurrentScreen('report_issue')}
-            >
-              <Text style={[typography.button, { color: '#fff' }]}>
-                ⚠️ Report Issue / Missing Compatibility
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.button, { backgroundColor: colors.border }]}
-              onPress={() => setCurrentScreen('home')}
-            >
-              <Text style={[typography.button, { color: colors.textPrimary }]}>
-                Search Another Model
-              </Text>
-            </TouchableOpacity>
-          </View>
-        )}
-
-        {/* Screen 7: Report Issue Screen */}
+        {/* Screen 3: Report Issue Screen */}
         {currentScreen === 'report_issue' && (
           <View>
             <TouchableOpacity
               style={styles.backBtn}
-              onPress={() => setCurrentScreen('home')}
+              onPress={() => setCurrentScreen(selectedCategory ? 'category' : 'home')}
             >
-              <Text style={{ color: colors.primary, fontWeight: '700' }}>← Cancel</Text>
+              <Text style={{ color: colors.primary, fontWeight: '700' }}>← Back</Text>
             </TouchableOpacity>
 
-            <Text style={[typography.h2, { marginBottom: 6 }]}>Report Issue</Text>
-            <Text style={[typography.bodySecondary, { marginBottom: 16 }]}>
-              Help us improve accuracy by reporting incorrect or missing compatibility data.
-            </Text>
+            <Text style={[typography.h2, { marginBottom: 4 }]}>Report an Issue</Text>
+            {selectedCategory ? (
+              <Text style={[typography.bodySecondary, { marginBottom: 14 }]}>
+                Category: {selectedCategory.name}
+              </Text>
+            ) : null}
 
             <Text style={styles.label}>Issue Type</Text>
-            {[
-              { key: 'incorrect_compatibility', label: 'Incorrect Compatibility Pair' },
-              { key: 'wrong_mobile_model', label: 'Wrong Mobile Model Details' },
-              { key: 'missing_compatible_model', label: 'Missing Compatible Model' },
-              { key: 'other', label: 'Other Inaccuracy' },
-            ].map((t) => (
+            {(
+              [
+                { key: 'incorrect_information', label: 'Incorrect Information' },
+                { key: 'missing_entry', label: 'Missing Entry' },
+                { key: 'wrong_category', label: 'Wrong Category' },
+                { key: 'other', label: 'Other' },
+              ] as const
+            ).map((opt) => (
               <TouchableOpacity
-                key={t.key}
-                style={[styles.listItem, reportType === t.key && styles.chipActive]}
-                onPress={() => setReportType(t.key as any)}
+                key={opt.key}
+                style={[
+                  styles.listItem,
+                  reportType === opt.key && {
+                    borderColor: colors.primary,
+                    backgroundColor: colors.primaryLighter,
+                  },
+                ]}
+                onPress={() => setReportType(opt.key)}
               >
-                <Text
-                  style={{
-                    color: reportType === t.key ? colors.primary : colors.textPrimary,
-                    fontWeight: reportType === t.key ? '700' : '500',
-                  }}
-                >
-                  {t.label}
+                <Text style={{ fontWeight: '600', color: colors.textPrimary }}>{opt.label}</Text>
+                <Text style={{ color: colors.primary, fontWeight: '800' }}>
+                  {reportType === opt.key ? '✓' : ''}
                 </Text>
-                {reportType === t.key && <Text style={{ color: colors.primary }}>✓</Text>}
               </TouchableOpacity>
             ))}
 
-            <Text style={[styles.label, { marginTop: 14 }]}>
-              Description / Notes (Optional)
-            </Text>
+            <Text style={[styles.label, { marginTop: 10 }]}>Description (Optional)</Text>
             <TextInput
-              style={[styles.input, { height: 100, textAlignVertical: 'top' }]}
+              style={[styles.input, { minHeight: 90, textAlignVertical: 'top', marginBottom: 16 }]}
               multiline
-              placeholder="Provide exact phone models or details about the issue..."
+              placeholder="Describe what should be corrected or added..."
               value={reportDescription}
               onChangeText={setReportDescription}
             />
 
             <TouchableOpacity
-              style={[styles.button, { backgroundColor: colors.primary, marginTop: 18 }]}
+              style={[styles.button, { backgroundColor: colors.primary }]}
+              disabled={loading}
               onPress={async () => {
+                setLoading(true);
                 try {
                   await userApi.submitReport({
                     type: reportType,
-                    categoryId: selectedCategory?.id,
-                    modelId: selectedModel?.id || selectedModel?.modelId,
-                    description: reportDescription,
+                    categoryId: selectedCategory?.id || null,
+                    entryId: reportEntryId || null,
+                    description: reportDescription.trim() || null,
                   });
-                  Alert.alert('Report Submitted', 'Thank you! Our admins will review this report.');
-                  setCurrentScreen('home');
+                  Alert.alert('Report Submitted ✓', 'Thank you for helping improve MobiMatch.');
+                  setReportDescription('');
+                  setReportEntryId(null);
+                  setCurrentScreen(selectedCategory ? 'category' : 'home');
                 } catch (err: any) {
-                  Alert.alert('Submission Error', err.message || 'Could not submit report');
+                  Alert.alert('Error', err.message || 'Failed to submit report');
+                } finally {
+                  setLoading(false);
                 }
               }}
             >
-              <Text style={[typography.button, { color: '#fff' }]}>Submit Report</Text>
+              {loading ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={[typography.button, { color: '#fff' }]}>Submit Report</Text>
+              )}
             </TouchableOpacity>
           </View>
         )}
 
-        {/* Screen 8: Request Missing Model Screen */}
-        {currentScreen === 'request_model' && (
-          <View>
-            <TouchableOpacity
-              style={styles.backBtn}
-              onPress={() => setCurrentScreen('home')}
-            >
-              <Text style={{ color: colors.primary, fontWeight: '700' }}>← Cancel</Text>
-            </TouchableOpacity>
-
-            <Text style={[typography.h2, { marginBottom: 6 }]}>
-              Request Missing Model
-            </Text>
-            <Text style={[typography.bodySecondary, { marginBottom: 16 }]}>
-              Can't find a model in the catalog? Submit details for administrator review.
-            </Text>
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>Brand Name *</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="e.g. Poco, Realme, Infinix, OnePlus"
-                value={reqBrandName}
-                onChangeText={setReqBrandName}
-              />
-            </View>
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>Model Name *</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="e.g. Narzo 50 Pro 5G, GT 2 Neo"
-                value={reqModelName}
-                onChangeText={setReqModelName}
-              />
-            </View>
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>Model Number (Optional)</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="e.g. RMX3395, 2109119DI"
-                value={reqModelNumber}
-                onChangeText={setReqModelNumber}
-              />
-            </View>
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>Additional Notes (Optional)</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Known compatible parts, release year, etc."
-                value={reqNotes}
-                onChangeText={setReqNotes}
-              />
-            </View>
-
-            <TouchableOpacity
-              style={[styles.button, { backgroundColor: colors.primary, marginTop: 12 }]}
-              onPress={async () => {
-                if (!reqBrandName.trim() || !reqModelName.trim()) {
-                  Alert.alert('Required Fields', 'Brand name and model name are required.');
-                  return;
-                }
-                try {
-                  await userApi.submitModelRequest({
-                    brandName: reqBrandName.trim(),
-                    modelName: reqModelName.trim(),
-                    modelNumber: reqModelNumber.trim() || undefined,
-                    notes: reqNotes.trim() || undefined,
-                  });
-                  Alert.alert('Request Submitted', 'Model request submitted for administrator review.');
-                  setReqBrandName('');
-                  setReqModelName('');
-                  setReqModelNumber('');
-                  setReqNotes('');
-                  setCurrentScreen('home');
-                } catch (err: any) {
-                  Alert.alert('Error', err.message || 'Failed to submit request');
-                }
-              }}
-            >
-              <Text style={[typography.button, { color: '#fff' }]}>Submit Request</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-
-        {/* Screen 9: Redesigned Profile Screen */}
+        {/* Screen 4: Profile Screen (No bottom tabs, single Home button in top header) */}
         {currentScreen === 'profile' && (
           <View>
-            {/* Profile Hero Card */}
             <View style={styles.profileHeroCard}>
               <View style={styles.profileAvatarLarge}>
                 <Text style={styles.profileAvatarLargeText}>
@@ -1452,7 +911,6 @@ function UserAppContent() {
               </View>
             </View>
 
-            {/* Workshop & Contact Details Card */}
             <View style={styles.profileSectionCard}>
               <View style={styles.profileSectionHeader}>
                 <Text style={styles.profileSectionTitle}>🛠️ Workshop Details</Text>
@@ -1467,7 +925,6 @@ function UserAppContent() {
               </View>
 
               {isEditingProfile ? (
-                /* Inline Edit Form */
                 <View style={{ marginTop: 10 }}>
                   <View style={styles.inputGroup}>
                     <Text style={styles.label}>Shop / Business Name</Text>
@@ -1475,7 +932,6 @@ function UserAppContent() {
                       style={styles.input}
                       value={editShopName}
                       onChangeText={setEditShopName}
-                      placeholder="e.g. Star Mobile Care"
                     />
                   </View>
                   <View style={styles.inputGroup}>
@@ -1485,7 +941,6 @@ function UserAppContent() {
                       value={editPhone}
                       onChangeText={setEditPhone}
                       keyboardType="phone-pad"
-                      placeholder="+91 9876543210"
                     />
                   </View>
                   <View style={styles.inputGroup}>
@@ -1494,23 +949,17 @@ function UserAppContent() {
                       style={styles.input}
                       value={editCity}
                       onChangeText={setEditCity}
-                      placeholder="e.g. Mumbai"
                     />
                   </View>
                   <TouchableOpacity
-                    style={[styles.button, { backgroundColor: colors.primary, marginTop: 4 }]}
+                    style={[styles.button, { backgroundColor: colors.primary }]}
                     onPress={handleSaveProfile}
                     disabled={loading}
                   >
-                    {loading ? (
-                      <ActivityIndicator color="#fff" />
-                    ) : (
-                      <Text style={[typography.button, { color: '#fff' }]}>Save Changes</Text>
-                    )}
+                    <Text style={[typography.button, { color: '#fff' }]}>Save Changes</Text>
                   </TouchableOpacity>
                 </View>
               ) : (
-                /* Read-Only Details Rows */
                 <View style={{ marginTop: 8 }}>
                   <View style={styles.infoRow}>
                     <Text style={styles.infoLabel}>🏪 Business / Shop</Text>
@@ -1528,53 +977,11 @@ function UserAppContent() {
               )}
             </View>
 
-            {/* Technician Support & Feedback Card */}
-            <View style={styles.profileSectionCard}>
-              <Text style={styles.profileSectionTitle}>🤝 Support & Contributions</Text>
-              <TouchableOpacity
-                style={styles.actionRowItem}
-                onPress={() => setCurrentScreen('report_issue')}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <Text style={styles.actionRowEmoji}>⚠️</Text>
-                  <Text style={styles.actionRowLabel}>Report Compatibility Inaccuracy</Text>
-                </View>
-                <Text style={styles.actionRowChevron}>›</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.actionRowItem}
-                onPress={() => setCurrentScreen('request_model')}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <Text style={styles.actionRowEmoji}>📱</Text>
-                  <Text style={styles.actionRowLabel}>Request Missing Mobile Model</Text>
-                </View>
-                <Text style={styles.actionRowChevron}>›</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.actionRowItem, { borderBottomWidth: 0 }]}
-                onPress={() => {
-                  loadBrands();
-                  loadCategories();
-                  Alert.alert('Refreshed', 'Brands and categories cache reloaded successfully.');
-                }}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <Text style={styles.actionRowEmoji}>🔄</Text>
-                  <Text style={styles.actionRowLabel}>Refresh Database Cache</Text>
-                </View>
-                <Text style={styles.actionRowChevron}>›</Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Legal & App Details Card */}
             <View style={styles.profileSectionCard}>
               <Text style={styles.profileSectionTitle}>📄 About MobiMatch</Text>
               <View style={styles.infoRow}>
                 <Text style={styles.infoLabel}>App Version</Text>
-                <Text style={styles.infoValue}>1.0.0 (Android 10+)</Text>
+                <Text style={styles.infoValue}>{APP_VERSION} (Android 10+)</Text>
               </View>
               <View style={styles.infoRow}>
                 <Text style={styles.infoLabel}>Service Publisher</Text>
@@ -1592,12 +999,8 @@ function UserAppContent() {
               </TouchableOpacity>
             </View>
 
-            {/* Session Management & Danger Zone */}
             <View style={styles.profileSectionCard}>
-              <Text style={[styles.profileSectionTitle, { color: colors.textPrimary }]}>
-                🔐 Account & Session
-              </Text>
-
+              <Text style={styles.profileSectionTitle}>🔐 Account & Session</Text>
               <TouchableOpacity
                 style={[styles.button, { backgroundColor: colors.border, marginBottom: 10 }]}
                 onPress={async () => {
@@ -1627,10 +1030,13 @@ function UserAppContent() {
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={[styles.button, { backgroundColor: '#FEE2E2', borderWidth: 1, borderColor: '#FCA5A5' }]}
+                style={[
+                  styles.button,
+                  { backgroundColor: colors.errorBg, borderWidth: 1, borderColor: colors.errorBorder },
+                ]}
                 onPress={handleDeleteAccount}
               >
-                <Text style={[typography.button, { color: '#DC2626' }]}>
+                <Text style={[typography.button, { color: colors.error }]}>
                   Permanently Delete MobiMatch Account
                 </Text>
               </TouchableOpacity>
@@ -1638,10 +1044,10 @@ function UserAppContent() {
           </View>
         )}
 
-        <View style={{ height: 30 }} />
+        <View style={{ height: 40 }} />
       </ScrollView>
 
-      {/* Footer Branding with Clickable laughingdev URL */}
+      {/* Footer Branding */}
       <View style={styles.appFooter}>
         <Text style={styles.footerText}>
           crafted by{' '}
@@ -1654,34 +1060,27 @@ function UserAppContent() {
         </Text>
       </View>
 
-      {/* Clean 2-Tab Bottom Navigation Bar (Hidden on Profile screen) */}
+      {/* Bottom Navigation Bar (Hidden on Profile Screen) */}
       {currentScreen !== 'profile' && (
         <View style={styles.bottomNav}>
           <TouchableOpacity
             style={[styles.bottomNavItem, styles.bottomNavItemActive]}
             onPress={() => {
               setCurrentScreen('home');
-              setSearchQuery('');
+              setSelectedCategory(null);
+              setEntrySearch('');
             }}
           >
-            <Text style={[styles.bottomNavIcon, styles.bottomNavIconActive]}>
-              🏠
-            </Text>
-            <Text style={[styles.bottomNavLabel, styles.bottomNavLabelActive]}>
-              Home
-            </Text>
+            <Text style={[styles.bottomNavIcon, styles.bottomNavIconActive]}>🏠</Text>
+            <Text style={[styles.bottomNavLabel, styles.bottomNavLabelActive]}>Home</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
             style={styles.bottomNavItem}
             onPress={() => setCurrentScreen('profile')}
           >
-            <Text style={styles.bottomNavIcon}>
-              👤
-            </Text>
-            <Text style={styles.bottomNavLabel}>
-              Profile
-            </Text>
+            <Text style={styles.bottomNavIcon}>👤</Text>
+            <Text style={styles.bottomNavLabel}>Profile</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -1689,25 +1088,11 @@ function UserAppContent() {
   );
 }
 
-export default function App() {
-  return (
-    <SafeAreaProvider>
-      <UserAppContent />
-    </SafeAreaProvider>
-  );
-}
-
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  centerCard: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: spacing.lg,
-  },
+  container: { flex: 1, backgroundColor: colors.background },
+  centerCard: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing.lg },
+  splashLogo: { width: 96, height: 96, borderRadius: 20, marginBottom: 16 },
+  scrollCenter: { padding: spacing.lg, justifyContent: 'center', flexGrow: 1 },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1721,12 +1106,12 @@ const styles = StyleSheet.create({
   profileHeaderBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#EEF2FF',
+    backgroundColor: colors.background,
     paddingVertical: 4,
     paddingHorizontal: 10,
-    borderRadius: 20,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: '#C7D2FE',
+    borderColor: colors.border,
   },
   profileHeaderAvatar: {
     width: 24,
@@ -1737,20 +1122,23 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 6,
   },
-  profileHeaderAvatarText: {
-    color: '#fff',
-    fontSize: 12,
-    fontWeight: '700',
+  profileHeaderAvatarText: { color: '#fff', fontSize: 12, fontWeight: '700' },
+  profileHeaderName: { fontSize: 13, fontWeight: '600', color: colors.textPrimary },
+  headerHomeBtn: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    backgroundColor: colors.primaryLighter,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.primaryBorder,
   },
-  profileHeaderName: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.primary,
-  },
-  scrollContent: {
-    padding: spacing.md,
-  },
-  searchBar: {
+  headerHomeBtnText: { fontSize: 13, fontWeight: '700', color: colors.primary },
+  content: { flex: 1, padding: spacing.md },
+  brandingSubtitle: { fontSize: 13, fontWeight: '700', color: colors.textSecondary, marginBottom: 12 },
+  brandHeroHeader: { marginBottom: 12 },
+  brandHeroTitle: { fontSize: 22, fontWeight: '800', color: colors.primary },
+  brandHeroTagline: { fontSize: 12, fontWeight: '600', color: colors.textSecondary, marginTop: 2 },
+  searchBarContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.surface,
@@ -1759,204 +1147,13 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    marginBottom: 6,
-    shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
+    marginBottom: 8,
     elevation: 2,
   },
-  searchIcon: {
-    fontSize: 18,
-    marginRight: 8,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 15,
-    color: colors.textPrimary,
-    paddingVertical: 4,
-  },
-  clearBtn: {
-    padding: 6,
-  },
-  clearBtnText: {
-    color: colors.textMuted,
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  brandingSubtitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.primary,
-    textAlign: 'center',
-    letterSpacing: 0.5,
-    marginTop: 2,
-    marginBottom: 10,
-  },
-  suggestionsBox: {
-    backgroundColor: colors.surface,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.borderDark,
-    padding: 12,
-    marginBottom: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.1,
-    shadowRadius: 6,
-    elevation: 4,
-  },
-  suggestionSection: {
-    marginBottom: 6,
-  },
-  suggestionSectionTitle: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: colors.primary,
-    letterSpacing: 0.5,
-    marginBottom: 6,
-    textTransform: 'uppercase',
-  },
-  suggestionCategoryItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 8,
-    borderRadius: 8,
-    backgroundColor: '#F0FDF4',
-    marginBottom: 6,
-    borderWidth: 1,
-    borderColor: '#BBF7D0',
-  },
-  suggestionCategoryIcon: {
-    fontSize: 18,
-    marginRight: 10,
-  },
-  suggestionCategoryText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#166534',
-  },
-  suggestionModelItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 8,
-    borderRadius: 8,
-    backgroundColor: '#F8FAFC',
-    marginBottom: 6,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  suggestionModelIcon: {
-    fontSize: 18,
-    marginRight: 10,
-  },
-  suggestionModelTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: colors.textPrimary,
-  },
-  suggestionSubtext: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    marginTop: 2,
-  },
-  suggestionArrow: {
-    fontSize: 18,
-    color: colors.textMuted,
-    marginLeft: 8,
-  },
-  suggestionDivider: {
-    height: 1,
-    backgroundColor: colors.border,
-    marginVertical: 10,
-  },
-  noSearchBox: {
-    backgroundColor: colors.surface,
-    padding: 16,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  noSearchText: {
-    fontSize: 14,
-    color: colors.textSecondary,
-    textAlign: 'center',
-    marginBottom: 10,
-  },
-  noSearchBtn: {
-    backgroundColor: '#EEF2FF',
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#C7D2FE',
-  },
-  noSearchBtnText: {
-    color: colors.primary,
-    fontWeight: '700',
-    fontSize: 13,
-  },
-  browseCard: {
-    backgroundColor: colors.surface,
-    padding: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    marginBottom: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
-    elevation: 1,
-  },
-  browseCardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  browseCardEmoji: {
-    fontSize: 26,
-    marginRight: 14,
-  },
-  browseChevron: {
-    fontSize: 24,
-    color: colors.textMuted,
-    marginLeft: 10,
-  },
-  quickActionsContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 16,
-  },
-  quickActionItem: {
-    flex: 1,
-    backgroundColor: colors.surface,
-    padding: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    marginHorizontal: 4,
-    alignItems: 'center',
-  },
-  quickActionEmoji: {
-    fontSize: 24,
-    marginBottom: 6,
-  },
-  quickActionTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.textPrimary,
-    marginBottom: 2,
-    textAlign: 'center',
-  },
-  quickActionSub: {
-    fontSize: 11,
-    color: colors.textSecondary,
-    textAlign: 'center',
-  },
+  searchIcon: { fontSize: 18, marginRight: 8 },
+  searchInput: { flex: 1, fontSize: 15, color: colors.textPrimary, paddingVertical: 4 },
+  clearBtn: { padding: 4 },
+  clearBtnText: { color: colors.textMuted, fontSize: 16, fontWeight: '700' },
   subSearchBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1968,39 +1165,13 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     marginBottom: 10,
   },
-  subSearchIcon: {
-    fontSize: 16,
-    marginRight: 8,
-  },
-  subSearchInput: {
-    flex: 1,
-    fontSize: 14,
-    color: colors.textPrimary,
-    paddingVertical: 2,
-  },
-  subClearBtn: {
-    padding: 4,
-  },
-  subClearBtnText: {
-    color: colors.textMuted,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  filterCountText: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    marginBottom: 10,
-    fontWeight: '500',
-  },
-  noFilterBox: {
-    padding: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  noFilterText: {
-    color: colors.textSecondary,
-    fontSize: 14,
-  },
+  subSearchIcon: { fontSize: 16, marginRight: 8 },
+  subSearchInput: { flex: 1, fontSize: 14, color: colors.textPrimary, paddingVertical: 2 },
+  subClearBtn: { padding: 4 },
+  subClearBtnText: { color: colors.textMuted, fontSize: 14, fontWeight: '700' },
+  filterCountText: { fontSize: 12, color: colors.textSecondary, marginBottom: 10, fontWeight: '500' },
+  noFilterBox: { padding: 28, alignItems: 'center', justifyContent: 'center' },
+  noFilterText: { color: colors.textSecondary, fontSize: 14, textAlign: 'center' },
   backBtn: {
     paddingVertical: 8,
     paddingHorizontal: 14,
@@ -2010,177 +1181,6 @@ const styles = StyleSheet.create({
     marginBottom: 14,
     borderWidth: 1,
     borderColor: colors.primaryBorder,
-  },
-  headerHomeBtn: {
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    backgroundColor: colors.primaryLighter,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: colors.primaryBorder,
-  },
-  headerHomeBtnText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.primary,
-  },
-  appFooter: {
-    paddingVertical: 8,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.surface,
-  },
-  footerText: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    fontWeight: '500',
-  },
-  footerLink: {
-    fontSize: 12,
-    color: colors.primary,
-    fontWeight: '700',
-    textDecorationLine: 'underline',
-  },
-  bottomNav: {
-    flexDirection: 'row',
-    backgroundColor: colors.surface,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    paddingVertical: 8,
-    paddingHorizontal: 20,
-    justifyContent: 'space-around',
-    elevation: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
-  },
-  bottomNavItem: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 6,
-    paddingHorizontal: 30,
-    borderRadius: 12,
-  },
-  bottomNavItemActive: {
-    backgroundColor: colors.primaryLighter,
-  },
-  bottomNavIcon: {
-    fontSize: 20,
-    marginBottom: 2,
-    opacity: 0.6,
-  },
-  bottomNavIconActive: {
-    opacity: 1,
-  },
-  bottomNavLabel: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    fontWeight: '600',
-  },
-  bottomNavLabelActive: {
-    color: colors.primary,
-    fontWeight: '800',
-  },
-  label: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: colors.textSecondary,
-    marginBottom: 6,
-  },
-  input: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.borderDark,
-    borderRadius: 8,
-    padding: 10,
-    fontSize: 15,
-  },
-  inputGroup: {
-    width: '100%',
-    marginBottom: 14,
-  },
-  checkboxRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  checkbox: {
-    width: 22,
-    height: 22,
-    borderRadius: 5,
-    borderWidth: 2,
-    borderColor: colors.primary,
-    marginRight: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.surface,
-  },
-  checkboxActive: {
-    backgroundColor: colors.primary,
-  },
-  checkboxTick: {
-    color: colors.textInverse,
-    fontSize: 13,
-    fontWeight: '800',
-    lineHeight: 16,
-  },
-  splashLogo: {
-    width: 96,
-    height: 96,
-    borderRadius: 20,
-    marginBottom: 16,
-  },
-  button: {
-    width: '100%',
-    padding: 12,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  googleBtn: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.surface,
-    borderWidth: 1.5,
-    borderColor: colors.borderDark,
-    borderRadius: 10,
-    paddingVertical: 13,
-    paddingHorizontal: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 3,
-    elevation: 2,
-  },
-  googleBtnIcon: {
-    width: 22,
-    height: 22,
-    marginRight: 12,
-  },
-  googleBtnText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: colors.textPrimary,
-  },
-  outlineBtn: {
-    width: '100%',
-    padding: 12,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.borderDark,
-    backgroundColor: colors.surface,
-  },
-  outlineBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.textSecondary,
   },
   listItem: {
     flexDirection: 'row',
@@ -2194,91 +1194,147 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   itemAvatar: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: colors.primaryLighter,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: colors.primaryBorder,
   },
-  itemAvatarText: {
-    fontWeight: '700',
-    color: colors.primary,
-    fontSize: 14,
-  },
-  resultCard: {
+  itemAvatarText: { fontSize: 16 },
+  entryCard: {
     backgroundColor: colors.surface,
-    padding: 16,
-    borderRadius: 12,
+    padding: 14,
+    borderRadius: 10,
+    marginBottom: 10,
     borderWidth: 1,
     borderColor: colors.border,
   },
-  resultHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    paddingBottom: 12,
-  },
-  resultBadgeCategory: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: colors.primary,
-    letterSpacing: 0.5,
-  },
-  resultTargetModel: {
-    fontSize: 18,
-    fontWeight: '800',
+  entryContentText: {
+    fontSize: 14,
+    fontWeight: '600',
     color: colors.textPrimary,
-    marginTop: 2,
+    lineHeight: 20,
   },
-  totalCountBadge: {
-    backgroundColor: colors.primaryLighter,
+  entryActionsRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 8,
+    marginTop: 10,
+  },
+  copyEntryBtn: {
     paddingVertical: 6,
     paddingHorizontal: 12,
-    borderRadius: 10,
-    alignItems: 'center',
+    borderRadius: 6,
+    backgroundColor: colors.primaryLighter,
     borderWidth: 1,
     borderColor: colors.primaryBorder,
   },
-  totalCountNumber: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: colors.primary,
-  },
-  totalCountLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: colors.primary,
-  },
-  modelRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  matchBadge: {
+  copyEntryBtnActive: {
     backgroundColor: colors.successBg,
-    paddingVertical: 4,
-    paddingHorizontal: 8,
+    borderColor: colors.successBorder,
+  },
+  copyEntryBtnText: { fontSize: 12, fontWeight: '700', color: colors.primary },
+  reportEntryBtn: {
+    paddingVertical: 6,
+    paddingHorizontal: 10,
     borderRadius: 6,
+    backgroundColor: colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
-  matchBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.successText,
+  reportEntryBtnText: { fontSize: 12, fontWeight: '600', color: colors.textSecondary },
+  label: { fontSize: 13, fontWeight: '600', color: colors.textSecondary, marginBottom: 6 },
+  input: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.borderDark,
+    borderRadius: 8,
+    padding: 10,
+    fontSize: 15,
   },
-  chipActive: {
+  inputGroup: { width: '100%', marginBottom: 14 },
+  checkboxRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 5,
+    borderWidth: 2,
     borderColor: colors.primary,
-    backgroundColor: colors.primaryLight,
+    marginRight: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
   },
-
-  // Redesigned Profile Styles
+  checkboxActive: { backgroundColor: colors.primary },
+  checkboxTick: { color: colors.textInverse, fontSize: 13, fontWeight: '800', lineHeight: 16 },
+  button: {
+    width: '100%',
+    padding: 12,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  outlineBtn: {
+    width: '100%',
+    padding: 12,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.borderDark,
+    backgroundColor: colors.surface,
+  },
+  outlineBtnText: { fontSize: 14, fontWeight: '700', color: colors.textSecondary },
+  googleBtn: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+    borderWidth: 1.5,
+    borderColor: colors.borderDark,
+    borderRadius: 10,
+    paddingVertical: 13,
+    paddingHorizontal: 16,
+    elevation: 2,
+  },
+  googleBtnIcon: { width: 22, height: 22, marginRight: 12 },
+  googleBtnText: { fontSize: 15, fontWeight: '700', color: colors.textPrimary },
+  appFooter: {
+    paddingVertical: 8,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+  },
+  footerText: { fontSize: 12, color: colors.textSecondary, fontWeight: '500' },
+  footerLink: { fontSize: 12, color: colors.primary, fontWeight: '700', textDecorationLine: 'underline' },
+  bottomNav: {
+    flexDirection: 'row',
+    backgroundColor: colors.surface,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    paddingVertical: 8,
+    paddingHorizontal: 20,
+    justifyContent: 'space-around',
+    elevation: 8,
+  },
+  bottomNavItem: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 6,
+    paddingHorizontal: 30,
+    borderRadius: 12,
+  },
+  bottomNavItemActive: { backgroundColor: colors.primaryLighter },
+  bottomNavIcon: { fontSize: 20, marginBottom: 2, opacity: 0.6 },
+  bottomNavIconActive: { opacity: 1 },
+  bottomNavLabel: { fontSize: 12, color: colors.textSecondary, fontWeight: '600' },
+  bottomNavLabelActive: { color: colors.primary, fontWeight: '800' },
   profileHeroCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2288,11 +1344,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     marginBottom: 14,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
-    elevation: 2,
   },
   profileAvatarLarge: {
     width: 60,
@@ -2302,21 +1353,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  profileAvatarLargeText: {
-    color: colors.textInverse,
-    fontSize: 26,
-    fontWeight: '800',
-  },
-  profileHeroName: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: colors.textPrimary,
-  },
-  profileHeroEmail: {
-    fontSize: 13,
-    color: colors.textSecondary,
-    marginTop: 2,
-  },
+  profileAvatarLargeText: { color: colors.textInverse, fontSize: 26, fontWeight: '800' },
+  profileHeroName: { fontSize: 18, fontWeight: '800', color: colors.textPrimary },
+  profileHeroEmail: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
   verifiedBadge: {
     alignSelf: 'flex-start',
     backgroundColor: colors.successBg,
@@ -2325,11 +1364,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     marginTop: 6,
   },
-  verifiedBadgeText: {
-    color: colors.successText,
-    fontSize: 11,
-    fontWeight: '700',
-  },
+  verifiedBadgeText: { color: colors.successText, fontSize: 11, fontWeight: '700' },
   profileSectionCard: {
     backgroundColor: colors.surface,
     padding: 16,
@@ -2344,22 +1379,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 8,
   },
-  profileSectionTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: colors.textPrimary,
-  },
+  profileSectionTitle: { fontSize: 15, fontWeight: '800', color: colors.textPrimary },
   profileEditToggleBtn: {
     paddingVertical: 4,
     paddingHorizontal: 10,
     borderRadius: 6,
     backgroundColor: colors.primaryLighter,
   },
-  profileEditToggleText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.primary,
-  },
+  profileEditToggleText: { fontSize: 12, fontWeight: '700', color: colors.primary },
   infoRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -2368,35 +1395,22 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
-  infoLabel: {
-    fontSize: 13,
-    color: colors.textSecondary,
-    fontWeight: '500',
-  },
-  infoValue: {
-    fontSize: 14,
-    color: colors.textPrimary,
-    fontWeight: '600',
-  },
+  infoLabel: { fontSize: 13, color: colors.textSecondary, fontWeight: '500' },
+  infoValue: { fontSize: 14, color: colors.textPrimary, fontWeight: '600' },
   actionRowItem: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
   },
-  actionRowEmoji: {
-    fontSize: 18,
-    marginRight: 10,
-  },
-  actionRowLabel: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: colors.textPrimary,
-  },
-  actionRowChevron: {
-    fontSize: 18,
-    color: colors.textMuted,
-  },
+  actionRowEmoji: { fontSize: 18, marginRight: 10 },
+  actionRowLabel: { fontSize: 14, fontWeight: '600', color: colors.textPrimary },
 });
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <UserAppContent />
+    </SafeAreaProvider>
+  );
+}

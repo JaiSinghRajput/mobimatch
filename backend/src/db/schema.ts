@@ -73,120 +73,57 @@ export const sessions = pgTable(
   })
 );
 
-// 4. Brands Table
-export const brands = pgTable(
-  'brands',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    name: text('name').notNull(),
-    normalizedName: text('normalized_name').notNull(),
-    isActive: boolean('is_active').default(true).notNull(),
-    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
-    deactivatedAt: timestamp('deactivated_at', { withTimezone: true }),
-  },
-  (table) => ({
-    normalizedNameIdx: uniqueIndex('brands_normalized_name_idx').on(table.normalizedName),
-  })
-);
-
-// 5. Mobile Models Table
-export const mobileModels = pgTable(
-  'mobile_models',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    brandId: uuid('brand_id')
-      .notNull()
-      .references(() => brands.id),
-    name: text('name').notNull(),
-    normalizedName: text('normalized_name').notNull(),
-    modelNumber: text('model_number'),
-    isActive: boolean('is_active').default(true).notNull(),
-    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
-    deactivatedAt: timestamp('deactivated_at', { withTimezone: true }),
-  },
-  (table) => ({
-    brandIdIdx: index('mobile_models_brand_id_idx').on(table.brandId),
-    brandModelNormalizedIdx: uniqueIndex('mobile_models_brand_norm_idx').on(
-      table.brandId,
-      table.normalizedName
-    ),
-    modelNumberIdx: index('mobile_models_number_idx').on(table.modelNumber),
-  })
-);
-
-// 6. Spare Part Categories Table
-export const sparePartCategories = pgTable(
-  'spare_part_categories',
+// 4. Categories Table (Category-Centric Core)
+export const categories = pgTable(
+  'categories',
   {
     id: uuid('id').primaryKey().defaultRandom(),
     name: text('name').notNull(),
     normalizedName: text('normalized_name').unique().notNull(),
+    description: text('description'),
     isActive: boolean('is_active').default(true).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
     deactivatedAt: timestamp('deactivated_at', { withTimezone: true }),
   },
   (table) => ({
-    categoryNormIdx: uniqueIndex('spare_part_categories_norm_idx').on(
-      table.normalizedName
-    ),
+    categoryNormIdx: uniqueIndex('categories_normalized_name_idx').on(table.normalizedName),
+    categoryActiveIdx: index('categories_is_active_idx').on(table.isActive),
   })
 );
 
-// 7. Compatibility Groups Table
-export const compatibilityGroups = pgTable(
-  'compatibility_groups',
+// 5. Category Entries Table (Plain-Text Entries Owned by a Single Category)
+export const categoryEntries = pgTable(
+  'category_entries',
   {
     id: uuid('id').primaryKey().defaultRandom(),
     categoryId: uuid('category_id')
       .notNull()
-      .references(() => sparePartCategories.id),
+      .references(() => categories.id, { onDelete: 'cascade' }),
+    content: text('content').notNull(),
     isActive: boolean('is_active').default(true).notNull(),
-    createdByAdminId: uuid('created_by_admin_id').references(() => users.id),
-    updatedByAdminId: uuid('updated_by_admin_id').references(() => users.id),
+    displayOrder: integer('display_order').default(0).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
-    deactivatedAt: timestamp('deactivated_at', { withTimezone: true }),
   },
   (table) => ({
-    categoryIdIdx: index('compatibility_groups_category_id_idx').on(table.categoryId),
-  })
-);
-
-// 8. Compatibility Group Members Table
-export const compatibilityGroupMembers = pgTable(
-  'compatibility_group_members',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    groupId: uuid('group_id')
-      .notNull()
-      .references(() => compatibilityGroups.id, { onDelete: 'cascade' }),
-    modelId: uuid('model_id')
-      .notNull()
-      .references(() => mobileModels.id),
-    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-  },
-  (table) => ({
-    groupModelUniqueIdx: uniqueIndex('group_members_group_model_unique_idx').on(
-      table.groupId,
-      table.modelId
+    categoryOrderIdx: index('category_entries_cat_active_order_idx').on(
+      table.categoryId,
+      table.isActive,
+      table.displayOrder
     ),
-    modelIdIdx: index('group_members_model_id_idx').on(table.modelId),
   })
 );
 
-// 9. Issue Reports Table
+// 6. Issue Reports Table
 export const issueReports = pgTable(
   'issue_reports',
   {
     id: uuid('id').primaryKey().defaultRandom(),
     userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
-    type: text('type').notNull(), // 'incorrect_compatibility' | 'wrong_mobile_model' | 'missing_compatible_model' | 'other'
-    categoryId: uuid('category_id').references(() => sparePartCategories.id),
-    modelId: uuid('model_id').references(() => mobileModels.id),
-    groupId: uuid('group_id').references(() => compatibilityGroups.id),
+    type: text('type').notNull(), // 'incorrect_information' | 'missing_entry' | 'wrong_category' | 'other'
+    categoryId: uuid('category_id').references(() => categories.id, { onDelete: 'set null' }),
+    entryId: uuid('entry_id').references(() => categoryEntries.id, { onDelete: 'set null' }),
     description: text('description'),
     status: text('status').default('open').notNull(), // 'open' | 'reviewing' | 'resolved' | 'rejected'
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -198,29 +135,7 @@ export const issueReports = pgTable(
   })
 );
 
-// 10. Model Requests Table
-export const modelRequests = pgTable(
-  'model_requests',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
-    brandNameSubmitted: text('brand_name_submitted').notNull(),
-    modelNameSubmitted: text('model_name_submitted').notNull(),
-    modelNumberSubmitted: text('model_number_submitted'),
-    notes: text('notes'),
-    status: text('status').default('pending').notNull(), // 'pending' | 'approved' | 'rejected'
-    reviewedByAdminId: uuid('reviewed_by_admin_id').references(() => users.id),
-    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
-    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
-  },
-  (table) => ({
-    userIdIdx: index('model_requests_user_id_idx').on(table.userId),
-    statusIdx: index('model_requests_status_idx').on(table.status),
-  })
-);
-
-// 11. Ad Settings Table
+// 7. Ad Settings Table (Preserved)
 export const adSettings = pgTable('ad_settings', {
   id: uuid('id').primaryKey().defaultRandom(),
   adsEnabled: boolean('ads_enabled').default(true).notNull(),
@@ -236,7 +151,7 @@ export const adSettings = pgTable('ad_settings', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
-// 12. Custom Banners Table
+// 8. Custom Banners Table (Preserved)
 export const customBanners = pgTable('custom_banners', {
   id: uuid('id').primaryKey().defaultRandom(),
   title: text('title').notNull(),
@@ -258,49 +173,17 @@ export const customBanners = pgTable('custom_banners', {
 export const usersRelations = relations(users, ({ many }) => ({
   sessions: many(sessions),
   issueReports: many(issueReports),
-  modelRequests: many(modelRequests),
 }));
 
-export const brandsRelations = relations(brands, ({ many }) => ({
-  models: many(mobileModels),
+export const categoriesRelations = relations(categories, ({ many }) => ({
+  entries: many(categoryEntries),
+  issueReports: many(issueReports),
 }));
 
-export const mobileModelsRelations = relations(mobileModels, ({ one, many }) => ({
-  brand: one(brands, {
-    fields: [mobileModels.brandId],
-    references: [brands.id],
+export const categoryEntriesRelations = relations(categoryEntries, ({ one, many }) => ({
+  category: one(categories, {
+    fields: [categoryEntries.categoryId],
+    references: [categories.id],
   }),
-  groupMemberships: many(compatibilityGroupMembers),
+  issueReports: many(issueReports),
 }));
-
-export const sparePartCategoriesRelations = relations(
-  sparePartCategories,
-  ({ many }) => ({
-    compatibilityGroups: many(compatibilityGroups),
-  })
-);
-
-export const compatibilityGroupsRelations = relations(
-  compatibilityGroups,
-  ({ one, many }) => ({
-    category: one(sparePartCategories, {
-      fields: [compatibilityGroups.categoryId],
-      references: [sparePartCategories.id],
-    }),
-    members: many(compatibilityGroupMembers),
-  })
-);
-
-export const compatibilityGroupMembersRelations = relations(
-  compatibilityGroupMembers,
-  ({ one }) => ({
-    group: one(compatibilityGroups, {
-      fields: [compatibilityGroupMembers.groupId],
-      references: [compatibilityGroups.id],
-    }),
-    model: one(mobileModels, {
-      fields: [compatibilityGroupMembers.modelId],
-      references: [mobileModels.id],
-    }),
-  })
-);

@@ -1,70 +1,49 @@
-# `mobimatch-admin` — Admin Android App
+# Admin App — `mobimatch-admin`
 
 ## Purpose
 
-Separate Android application for authorized administrators to manage MobiMatch catalog, compatibility, users and reports. It is not a web admin panel.
+A separate Android app for managing categories, plain-text entries, users, issue reports, and the administrator allowlist.
 
-## Access
+## Authentication
 
-- Google sign-in.
-- Backend verifies Google identity and current admin allowlist membership.
-- Any person may install the app, but unauthorized accounts see an access-denied screen and cannot call admin APIs.
-- Multiple equal-permission administrators.
-- Allowlist changes are server-side and immediately effective.
-- Do not ship a hidden default admin login or hard-coded admin credential.
+Google sign-in. Backend allowlist is authoritative. Hiding admin UI is not security; every admin API request must be authorized by the backend.
 
-## Required screens
+## Category workflow
 
-1. Splash/loading.
-2. Google sign-in.
-3. Access denied (not on allowlist).
-4. Admin home/navigation.
-5. Brand list/create/edit/deactivate/reactivate.
-6. Model list/create/edit/deactivate/reactivate.
-7. Category list/create/edit/deactivate/reactivate.
-8. Compatibility group list/detail/manual edit.
-9. Bulk compatibility text input.
-10. Parser preview and conflict resolution.
-11. Publish confirmation.
-12. User list/detail/deactivate/reactivate.
-13. Issue report list/detail/status update.
-14. Missing-model request list/detail/approve/reject.
-15. Admin allowlist list/add/remove.
-16. Update-required / optional-update prompt.
-17. Connection and maintenance states.
+- List active and inactive categories.
+- Create a category.
+- Edit category name.
+- Activate/deactivate category.
+- Confirm destructive/archive actions.
 
-## Compatibility editor
+## Entry workflow
 
-- Admin first selects a category.
-- Admin can manually edit groups or paste multiline `model = model = model` text.
-- Each line is one group.
-- Preview is read-only and must show matched, missing, ambiguous, duplicate and conflicting entries.
-- Admin confirms creation of missing brands/models.
-- Conflicts require explicit merge or cancel.
-- Publish is one transaction; partial publish forbidden.
-- Show success only after backend confirms commit.
-- Confirmation dialog before publish and deactivation actions.
+Inside a category, admins can:
+- Add one plain-text entry using a text input.
+- View entries.
+- Edit an entry.
+- Activate/deactivate an entry.
+- Archive/delete an entry with confirmation.
 
-## Soft deactivation
+**Do not implement a parser.** Do not split entries by newline, equals sign, commas, or any other separator. One save operation creates one entry record. Do not infer brands, phone models, part numbers, or relationships.
 
-Use “Deactivate” rather than “Delete” for brands, models and categories. Explain that existing relationships are preserved and the record is hidden from user search. Allow reactivation.
+Example content saved as a single entry:
 
-## User/report management
+`BT6829G = redmi note 9 pro = vivo y30`
 
-Admins can list/view/deactivate/reactivate users, review reports and update status, and approve/reject missing model requests. User-request approval does not automatically create a model; admin confirms the creation.
+The preview should show the text as it will appear in the User App. Admin can edit the string before saving. No multi-line bulk import is required for MVP.
+
+## User and report management
+
+- List users; view profile; deactivate/reactivate.
+- View issue reports; update status.
 
 ## Admin allowlist
 
-Admins can add/remove email entries. Normalize email case/whitespace. Prevent accidental removal of the last admin. Confirm before removing an admin. Backend must re-check allowlist on every protected request.
+- List/add/remove admin emails.
+- Confirm before removing an admin.
+- Display clear warning that removal revokes access immediately.
 
-## Update flow
+## Release
 
-The app checks `GET /app-config` for latest and minimum supported version. Optional update shows a dismissible prompt and download link. Mandatory update blocks admin operations and opens the configured distribution URL. Installation follows the chosen legitimate Android distribution route.
-
-## Visual requirements
-
-Simple light theme, phone-first, English-only MVP, no tablet-specific layout. Prioritize usable forms and safe confirmation dialogs.
-
-## Distribution warning
-
-A direct APK download/sideload may trigger Android's “install unknown apps” warning and Play Protect scan. Do not attempt to hide or bypass these warnings. If warning-free installation is a hard requirement, the client must choose Play-managed distribution. See `release/google-play.md`.
+Private APK distribution was the original preference. If avoiding Android's sideloading warning is a requirement, use a Play-managed distribution channel such as a private/managed Google Play deployment where eligible. Do not bypass Play Protect or Android package-install safeguards.

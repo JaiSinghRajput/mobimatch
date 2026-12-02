@@ -1,305 +1,205 @@
-# Product Requirements — MobiMatch
+# Product Requirements — MobiMatch v2
 
-**Version:** 1.0  
-**Product status:** MVP specification  
-**Budget:** ₹8,000 development fee; infrastructure and third-party fees excluded.
+## 1. Product goal
 
-## 1. Product summary
-
-MobiMatch helps mobile repair technicians and shop owners find which phone models share a spare-part compatibility group. Official compatibility data is maintained by administrators in one central database.
-
-Example input for one category:
-
-```text
-Redmi Note 10 = Redmi Note 10S = Redmi Note 11
-Samsung A52 = Samsung A52s
-Redmi 9 = Poco M2
-```
-
-Each line represents one compatibility group for the category currently selected by the administrator. Model names are separated by `=`. Groups can contain models from different brands.
+MobiMatch helps mobile repair technicians find spare-part compatibility notes. The product must not assume that every searchable identifier is a mobile phone model. A Battery entry may contain a battery part number, several phone names, or any other text the administrator chooses.
 
 ## 2. Product components
 
-1. **`mobimatch`** — Android user application for search and viewing compatibility.
-2. **`mobimatch-admin`** — separate Android app for authorized administrators.
-3. **`backend`** — one shared API, PostgreSQL database, Redis cache and deployment configuration.
+- **User Android app:** `mobimatch`
+- **Admin Android app:** `mobimatch-admin`
+- **Combined backend:** one API and one PostgreSQL database, with Redis for suitable server-side caching.
 
-Both apps call the same API. Authorization is always enforced by the backend.
+Both apps use the same backend. Admin-only operations are protected by server-side authorization.
 
-## 3. Target users
+## 3. Core information architecture
 
-- Mobile repair technicians.
-- Mobile repair shop owners.
-- Mobile spare-parts dealers.
-- Authorized MobiMatch administrators.
+The only content hierarchy exposed to users is:
 
-## 4. Platforms and baseline
+`Home → Category → Search within that category → Full matching text entries`
 
-- Android phones only; tablet-specific layouts are not required.
-- Minimum supported Android version: Android 10 / API 29 (`minSdkVersion` 29).
-- User-facing language: English for MVP. Structure UI strings for future localization.
-- Light theme, clean and simple visual design.
-- Online-only; no local compatibility database and no offline search.
-- Both apps should remain lightweight and request only necessary permissions.
-- Google Play submissions must use the currently required target API. As of 2026-11-12, new apps and updates must target Android 16 / API 36 or higher. Keep `minSdkVersion` 29 separate from `targetSdkVersion` 36 (or higher if required at submission time).
+There is no global mobile-model catalogue and no brand-first browsing.
 
-## 5. User authentication and profile
+### Home screen
 
-### 5.1 Sign-in
+- Show active categories as the primary home content.
+- Provide a search field for category names only.
+- Category search filters the category list; it does not search entry text globally.
+- Users can browse categories without typing.
+- Categories are displayed alphabetically (A–Z).
+- Tapping a category opens that category's entries.
 
-- Google sign-in / OAuth.
-- Existing Google identity signs in to its existing MobiMatch account; no duplicate account for the same Google subject (`sub`).
-- New Google identity creates a user account after profile completion.
-- Phone number is collected but is not OTP-verified in MVP.
-- Require acceptance of Terms & Conditions and Privacy Policy before completing registration.
-- A Google email in the administrator allowlist is eligible for admin access in the Admin App. Other identities must not receive admin access.
-- Do not trust a client-supplied email or role. Verify Google ID tokens on the backend and use the verified `sub` as the identity key.
+### Category screen
 
-### 5.2 Required user profile fields
+- Show the selected category name.
+- Provide a search field scoped only to entries in the selected category.
+- Show active entries belonging to that category.
+- Search returns the complete original entry whenever its text matches.
+- Do not show matching fragments only; do not split text on `=`.
+- Do not search other categories from this screen.
 
-| Field | Source | Editable by user |
-|---|---|---|
-| Name | Google profile | No; Google-managed |
-| Email | Verified Google identity | No; Google-managed |
-| Phone number | User input | Yes |
-| Shop name | User input | Yes |
-| City | User input | Yes |
+## 4. Category entries — central product concept
 
-Profile completion is mandatory after first Google sign-in and before access to search.
+A category entry is one administrator-authored plain-text string associated with exactly one category.
 
-### 5.3 Sessions and account state
+Example:
 
-- Multiple devices may remain signed in simultaneously.
-- Provide current-device logout and logout-all-devices.
-- Sessions remain valid until logout, account deletion, deactivation, or revocation; implement secure refresh-token rotation and server-side revocation.
-- Deactivated users cannot sign in to protected app features. Only an administrator can reactivate them.
-- User may delete their own account. Also provide a public web account-deletion request URL for Play policy compliance.
-- Users cannot change the Google identity linked to an existing account in MVP.
+Category: `Battery`
 
-## 6. User app home and navigation
+Entry: `BT6829G = redmi note 9 pro = vivo y30`
 
-Home is search-focused:
+Requirements:
+- Treat the entire entry as opaque text.
+- Preserve the exact original text entered by the administrator for display.
+- Do not parse `=` or any other separator.
+- Do not identify brands, phone models, battery models, part numbers, or compatibility groups.
+- Do not create relationships between words inside the entry.
+- An entry belongs to one category only. It must never appear in another category unless an administrator separately creates another entry there.
+- Each saved entry is a separate record. The admin UI adds/edits entries as individual text records; no bulk parser or automatic line splitting is required in MVP.
+- Support editing, activating/deactivating, and deleting an entry with confirmation. Prefer soft deletion/archive where practical so accidental deletion can be recovered.
 
-- Prominent global search box.
-- Browse Brands.
-- Browse Categories.
-- Profile/settings access.
-- No favorites and no search history.
-- Announcements are Phase 2, not MVP.
+## 5. Search behavior
 
-### 6.1 Model-first flow
+### Category search on Home
+- Searches category names only.
+- Case-insensitive matching.
+- Partial text matching is supported.
+- Results remain alphabetically ordered.
 
-1. Search or browse a brand/model.
-2. Select a model.
-3. Select a spare-part category.
-4. Fetch the active compatibility group for that model/category.
-5. Display all models in that group, including the searched model.
+### Entry search inside a category
+- Searches only the selected category's active entries.
+- Case-insensitive partial matching across the entire saved text.
+- A match anywhere in the entry returns the complete entry.
+- Matching must not alter the displayed original text.
+- The first MVP may use PostgreSQL case-insensitive substring search with suitable indexing. Advanced typo correction/ranking can be deferred if it materially increases cost.
+- Empty search shows the category's active entries, subject to pagination if needed.
+- No match shows a simple “No matching entries found” state.
 
-### 6.2 Category-first flow
+## 6. User authentication and profile
 
-1. Select a category.
-2. Search or browse a model.
-3. Fetch and display its compatibility group.
-
-### 6.3 Browsing and sorting
-
-- Brand list alphabetical A–Z.
-- Models within a brand alphabetical A–Z.
-- Categories alphabetical A–Z.
-- Only active brands, models and categories visible to normal users.
-- Admin-configured custom category ordering is not part of MVP.
-
-## 7. Search requirements
-
-Global search matches:
-
-- Brand name.
-- Model name.
-- Optional model number.
-
-Support partial matching, basic typo tolerance and suggestions while typing. Suggestions display brand and model name; model number may be shown where useful. Search results are text-only; no brand logos.
-
-Duplicate model numbers are allowed. The model number is not a unique identifier. Always show brand and model name to disambiguate.
-
-Search should be debounced on-device and rate-limited on the API. Search must not create a persistent per-user search-history feature. Aggregated metrics are Phase 2.
-
-## 8. Compatibility results
-
-Show:
-
-- Selected category.
-- Selected model.
-- Every model in the compatibility group, including the selected model.
-- Total model count.
-- Brand and model name for every entry.
-- `Copy List` action.
-
-Copied text includes category and each `Brand — Model` line. No share button, part images, technical specifications or verification badges in MVP.
-
-If no active compatibility group exists, show: **“No compatibility information found.”** The no-result screen includes a Report Issue action.
-
-**OPEN:** A Report Issue action directly on successful result screens was asked as a follow-up but not answered. Do not assume it is required; no-result reporting is confirmed.
-
-## 9. Reports and missing-model requests
-
-### 9.1 Compatibility issue reports
-
-Authenticated users can submit a report with one category:
-
-- Incorrect compatibility.
-- Wrong mobile model.
-- Missing compatible model.
-- Other.
-
-Description is optional. Attach selected model/category/group context where available. Admin can view and update report status (e.g. open, reviewing, resolved, rejected).
-
-### 9.2 Missing mobile model requests
-
-Fields:
-
-- Brand name (required; allow a new brand name suggestion).
-- Model name (required).
-- Model number (optional).
-- Notes (optional).
-
-Admin can approve or reject. Approval does not automatically publish a model; an admin explicitly creates/confirms the brand/model.
-
-Users cannot create/request spare-part categories.
-
-## 10. Admin app
-
-### 10.1 Access
-
-- Separate Android app `mobimatch-admin`.
 - Google sign-in.
-- Any person may install the app, but only allowlisted Google identities can access admin APIs.
-- Multiple admins; equal full permissions.
-- Admins can view/add/remove allowlist emails.
-- `INITIAL_ADMIN_EMAIL` environment variable bootstraps the first admin on initial deployment only; do not re-add it on every server restart if removed.
-- Re-check allowlist status on every admin API request or through a sufficiently short-lived server-validated authorization mechanism. Removal revokes access immediately.
-- Removed admin may still use User App if their user account is active.
+- Existing Google identity signs into its existing MobiMatch account; do not create duplicate accounts for the same Google subject.
+- New users must complete their profile before app access.
+- Profile fields: Google-managed name and email; user-provided phone number, shop name, and city.
+- Phone number is not OTP-verified in MVP.
+- User must accept Terms & Conditions and Privacy Policy before completing registration.
+- Users can edit phone, shop name, and city; Google-managed name/email are not editable in MobiMatch.
+- Users may be signed in on multiple devices.
+- Provide current-device logout and log out from all devices.
+- Session remains active until logout, account deletion, deactivation, or revocation.
+- Users can request/delete their own account through an in-app flow. Also provide the public web account-deletion resource required by Google Play policy.
+- A deactivated account cannot sign in; only an administrator can reactivate it.
+- A user cannot change the Google identity linked to the account in MVP.
 
-### 10.2 Admin functions
+## 7. User issue reports
 
-MVP admin navigation:
+Authenticated users can report an issue. Fields:
+- Category (contextual, preselected where launched from a category)
+- Related entry (optional reference)
+- Report type: incorrect information, missing information, other
+- Description (optional)
 
-- Brands: create/edit/activate/deactivate.
-- Models: create/edit/assign brand/add optional model number/activate/deactivate.
-- Categories: create/edit/activate/deactivate.
-- Compatibility groups: manual management and bulk text parser.
-- Users: list/view/deactivate/reactivate.
-- Issue reports: list/view/update status.
-- Missing-model requests: list/review/approve/reject.
-- Admin allowlist: list/add/remove.
+Reports are linked to the user and can be reviewed and marked by admins. Do not allow normal users to edit official category entries.
 
-### 10.3 Soft deactivation
+## 8. Admin authentication and authorization
 
-- Normal delete action is soft deactivation, not hard deletion.
-- Deactivated brands/models/categories are hidden from normal user search.
-- Existing compatibility relationships are preserved.
-- Reactivating a record makes it available again without rebuilding relationships.
-- Deactivated category hides its compatibility results but preserves data.
+- Admins use Google sign-in.
+- Backend checks the verified Google email against an admin allowlist.
+- Multiple admins, equal permissions.
+- Admins can view/manage the allowlist.
+- Removing an email revokes admin access immediately, including existing sessions; check current allowlist on every protected admin request or use an equivalent immediate revocation mechanism.
+- Unauthorized people may install the Admin APK but cannot access admin APIs.
+- Initial bootstrap admin is configured using `INITIAL_ADMIN_EMAIL` at deployment.
 
-### 10.4 Bulk compatibility parser
+## 9. Admin App functionality
 
-Input is multiline text. Each non-empty line is one group. Split models by `=`.
+Admin navigation:
+1. Categories
+2. Users
+3. Issue reports
+4. Admin allowlist
 
-Validation and preview must:
+Category management:
+- Create category.
+- Rename category.
+- Activate/deactivate category.
+- List/search categories.
+- Categories are ordered alphabetically in User App; no custom ordering required.
 
-1. Trim whitespace.
-2. Reject empty model tokens and lines with fewer than two distinct models (unless manual edit supports a singleton draft; do not publish singleton groups).
-3. Reject duplicate model tokens within the same line after normalization.
-4. Match existing brand/model records safely.
-5. Never guess an ambiguous brand/model match.
-6. Identify missing model and brand candidates.
-7. Require admin confirmation before creating missing brand/model records.
-8. Detect overlapping/conflicting memberships for the same category.
-9. Offer explicit merge or cancel when a conflict is detected; never silently merge.
-10. Show complete preview before publish.
-11. Require one admin confirmation to publish. No second-admin approval workflow.
+Entry management within a category:
+- Add one plain-text entry.
+- View entries in that category.
+- Edit the exact text.
+- Activate/deactivate entry.
+- Delete/archive entry with confirmation.
+- No parser, no model matching, no brand matching, no compatibility group merge, no missing-model auto-creation, and no bulk import parser.
 
-The first implementation can use deterministic normalization and matching rules; do not build an AI-based fuzzy parser. Search typo tolerance and import identity matching are separate concerns.
+User management:
+- View registered users.
+- Deactivate/reactivate user accounts.
 
-### 10.5 Compatibility restore
+Issue reports:
+- View report details and context.
+- Update report status.
 
-Provide a basic restore mechanism for the last published compatibility change if feasible. A full unlimited version-history UI is out of MVP scope. At minimum, implement a transactionally safe import so failed publishes never leave partial data. If last-publish rollback cannot fit the agreed budget, surface it as an explicit deferred item rather than faking it.
+Admin allowlist:
+- Add/remove administrator email addresses.
+- Confirm before removing admin access.
 
-### 10.6 Admin confirmation
+## 10. UI and platform
 
-Require a confirmation dialog for important operations such as publish, deactivate user/model/category/brand, and remove admin email.
+- Android apps only; minimum Android 10 (API 29).
+- Phone-first responsive layouts; tablet-specific layouts not required.
+- English initially; structure user-facing strings for future localization.
+- Clean, simple light theme.
+- Temporary text-based MobiMatch branding.
+- User App must remain lightweight and search-focused.
+- Admin App is separate and privately distributed unless the client later chooses managed Play distribution.
 
-## 11. Model and category data rules
+## 11. Online behavior
 
-Model record:
+- Internet connection required.
+- No offline compatibility database and no client-side offline search cache.
+- Show connection-required state with retry and recover when connectivity returns.
+- Redis is backend cache only, not offline storage.
+- Invalidate relevant cached category/entry search data when admins modify it.
 
-- ID generated by backend.
-- Brand ID required.
-- Model name required.
-- Model number optional.
-- Active status.
+## 12. Explicitly removed from product
 
-No separate regional variants, hardware revisions, or per-part variants in MVP. Compatibility differences must be represented by manually curated groups.
+The following old model-centric concepts are removed:
+- Brands table and brand management.
+- Mobile models table and model management.
+- Model numbers and model IDs.
+- Compatibility groups as structured entities.
+- `=` parsing or regex parsing.
+- Missing model/brand detection or creation.
+- Model matching and cross-brand compatibility logic.
+- Compatibility group conflict detection/merge workflow.
+- Model-first and category-first dual workflows.
+- Search across a universal mobile-model catalogue.
+- Brand popularity/order and model browsing.
 
-Categories are dynamic API data; adding a category must not require a mobile app update.
+## 13. Future scope, not MVP
 
-## 12. Online, maintenance and caching
+- AdMob and custom ads.
+- Detailed analytics.
+- Admin announcements.
+- WhatsApp support.
+- CSV/Excel import (only if later requested; it must not be confused with the removed compatibility parser).
+- Advanced typo-tolerant search.
+- Hindi and other translations.
+- Full audit history and advanced restore/versioning.
 
-- Internet required for all search and admin operations.
-- No offline cache of compatibility records on client.
-- Show a connection-required screen with retry and connectivity recovery.
-- Show a distinct maintenance message if backend maintenance mode is enabled.
-- Maintenance mode is controlled through server configuration by the developer, not from Admin App.
-- PostgreSQL is authoritative; Redis caches eligible public compatibility/search responses only.
-- Invalidate affected cache keys on compatibility, model, brand or category mutations.
-- Never cache private user profile/admin authorization responses in shared Redis keys.
+## 14. Acceptance criteria
 
-## 13. Security, backup and operations
-
-- HTTPS only.
-- Verify Google ID tokens on backend.
-- Server-side authorization for every protected endpoint.
-- Rate limiting and request validation.
-- No unnecessary Android permissions.
-- Daily PostgreSQL backup, seven-day rolling retention.
-- Basic uptime monitoring and email outage alert to primary owner.
-- Development and production environments are separate.
-- Single VPS initially hosts API, PostgreSQL and Redis; client pays hosting and domain.
-
-## 14. Phase 2 — explicitly excluded from MVP
-
-- Google AdMob and admin-managed custom advertisements.
-- Detailed analytics dashboard (registered users, active users, popular models/categories, no-result searches, compatibility group popularity, custom ad metrics).
-- Announcements.
-- WhatsApp support button and admin-editable support number.
-- CSV/Excel import.
-- Professional branding and logo design.
-- Hindi or other translations.
-- Advanced compatibility history/rollback.
-- Native share feature.
-
-No external advertiser accounts or advertiser portal are planned.
-
-## 15. MVP acceptance criteria
-
-MVP is ready for client testing when:
-
-1. New user can Google sign in, accept legal links, complete profile and reach home.
-2. Existing Google identity signs into the same account.
-3. Admin access is granted only to allowlisted Google identities.
-4. Admin can create/edit/deactivate brands, models and categories.
-5. Deactivation preserves compatibility relationships and hides inactive records from users.
-6. Admin can create groups manually and import multiple groups from multiline `=` text.
-7. Parser preview identifies missing models and conflicts and requires confirmation before publish.
-8. Model-first and category-first search work.
-9. Partial search and suggestions work for brand/model/model number.
-10. Results show all group models, brands, count and copy-list action.
-11. No-result screen offers issue reporting.
-12. Users can submit issue reports and missing-model requests.
-13. Admin can review/resolve reports and approve/reject requests.
-14. User can request/delete account in app and through public web resource.
-15. Online-required and maintenance states are clear.
-16. Core security, backup and deployment checks pass.
-
-## 16. Scope and budget guardrail
-
-The agreed development fee is ₹8,000. This budget is unusually constrained for two Android apps plus a backend. Build only the narrow core MVP, keep UI simple, and avoid optional infrastructure/SDKs. Any feature not realistically achievable within budget must be raised with the client and explicitly deferred or separately quoted. Do not represent Phase 2 as included.
+1. Home displays active categories and category-name search.
+2. Selecting a category opens a category-scoped entry list.
+3. Admin can add the exact string `BT6829G = redmi note 9 pro = vivo y30` to Battery.
+4. The string is not split, parsed, or transformed.
+5. Searching `vivo y30` inside Battery returns the complete original entry.
+6. The same entry is not visible under Display unless separately added there.
+7. Searching for `vivo y30` from Home does not search entry content; Home searches category names only.
+8. Admin can edit, deactivate, and archive/delete entries.
+9. Non-admin users cannot modify categories or entries.
+10. Google authentication, profile completion, admin allowlist, user deactivation, and issue reporting work as specified.
+11. Search/cache results update after admin edits without stale entries remaining beyond the defined cache invalidation behavior.

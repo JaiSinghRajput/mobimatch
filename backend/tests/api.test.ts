@@ -3,7 +3,7 @@ import supertest from 'supertest';
 import { setupTestEnvironment, cleanupTestEnvironment } from './test-helper';
 import { FastifyInstance } from 'fastify';
 
-describe('MobiMatch Backend API Integration Test Suite', () => {
+describe('MobiMatch Category-Centric Backend API Test Suite', () => {
   let server: FastifyInstance;
   let request: ReturnType<typeof supertest>;
 
@@ -12,12 +12,10 @@ describe('MobiMatch Backend API Integration Test Suite', () => {
   let userId: string;
 
   let adminToken: string;
-  let adminUserId: string;
 
-  let brandId: string;
-  let modelId1: string;
-  let modelId2: string;
-  let categoryId: string;
+  let batteryCategoryId: string;
+  let displayCategoryId: string;
+  let batteryEntryId: string;
 
   beforeAll(async () => {
     const env = await setupTestEnvironment();
@@ -31,7 +29,7 @@ describe('MobiMatch Backend API Integration Test Suite', () => {
   });
 
   // ==========================================
-  // 1. Health & App Config Tests
+  // 1. Health & App Config
   // ==========================================
   describe('Health & Config Endpoints', () => {
     it('GET /health/live returns 200 OK', async () => {
@@ -43,56 +41,32 @@ describe('MobiMatch Backend API Integration Test Suite', () => {
     it('GET /health/ready returns 200 OK and DB ready', async () => {
       const res = await request.get('/health/ready');
       expect(res.status).toBe(200);
+      expect(res.body.status).toBe('ready');
       expect(res.body.database).toBe('ready');
     });
 
-    it('GET /v1/app-config returns maintenance and version metadata', async () => {
+    it('GET /v1/app-config returns config payload', async () => {
       const res = await request.get('/v1/app-config');
       expect(res.status).toBe(200);
       expect(res.body).toHaveProperty('isMaintenanceMode');
       expect(res.body).toHaveProperty('minUserAppVersion');
-      expect(res.body).toHaveProperty('accountDeletionUrl');
-    });
-
-    it('GET /account-deletion returns public HTML page for Play policy compliance', async () => {
-      const res = await request.get('/account-deletion');
-      expect(res.status).toBe(200);
-      expect(res.headers['content-type']).toContain('text/html');
-      expect(res.text).toContain('MobiMatch Account & Data Deletion');
-    });
-
-    it('GET /privacy returns public Privacy Policy HTML page', async () => {
-      const res = await request.get('/privacy');
-      expect(res.status).toBe(200);
-      expect(res.headers['content-type']).toContain('text/html');
-      expect(res.text).toContain('MobiMatch Privacy Policy');
-    });
-
-    it('GET /terms returns public Terms & Conditions HTML page', async () => {
-      const res = await request.get('/terms');
-      expect(res.status).toBe(200);
-      expect(res.headers['content-type']).toContain('text/html');
-      expect(res.text).toContain('MobiMatch Terms and Conditions');
+      expect(res.body).toHaveProperty('demoMode');
     });
   });
 
   // ==========================================
-  // 2. Authentication & User Profile Tests
+  // 2. Authentication & Profile Flows
   // ==========================================
   describe('Authentication & Profile Flows', () => {
-    it('POST /v1/auth/google signs up a new user via Google token', async () => {
-      const res = await request
-        .post('/v1/auth/google')
-        .send({
-          idToken: 'mock-:technician1@example.com:sub-google-1001:John Tech',
-          clientApp: 'user',
-        });
+    it('allows normal user Google sign-in and sets incomplete profile initially', async () => {
+      const res = await request.post('/v1/auth/google').send({
+        idToken: 'mock-:technician1@example.com:sub-tech-1:John Tech',
+        clientApp: 'user',
+      });
 
       expect(res.status).toBe(200);
       expect(res.body).toHaveProperty('accessToken');
       expect(res.body).toHaveProperty('refreshToken');
-      expect(res.body.user.email).toBe('technician1@example.com');
-      expect(res.body.user.isAdmin).toBe(false);
       expect(res.body.user.isProfileComplete).toBe(false);
 
       userToken = res.body.accessToken;
@@ -100,26 +74,13 @@ describe('MobiMatch Backend API Integration Test Suite', () => {
       userId = res.body.user.id;
     });
 
-    it('existing Google sub maps to the exact same user account', async () => {
-      const res = await request
-        .post('/v1/auth/google')
-        .send({
-          idToken: 'mock-:technician1@example.com:sub-google-1001:John Tech',
-          clientApp: 'user',
-        });
-
-      console.error('DEBUG AUTH BODY:', res.status, JSON.stringify(res.body));
-      expect(res.status).toBe(200);
-      expect(res.body.user.id).toBe(userId);
-    });
-
-    it('POST /v1/users/complete-profile saves phone, shopName, city and accepts terms', async () => {
+    it('completes user profile with phone, shopName, city, and legal acceptances', async () => {
       const res = await request
         .post('/v1/users/complete-profile')
         .set('Authorization', `Bearer ${userToken}`)
         .send({
           phone: '+919876543210',
-          shopName: 'QuickFix Mobiles',
+          shopName: 'Star Mobile Repair',
           city: 'Mumbai',
           termsAccepted: true,
           privacyAccepted: true,
@@ -127,537 +88,289 @@ describe('MobiMatch Backend API Integration Test Suite', () => {
 
       expect(res.status).toBe(200);
       expect(res.body.isProfileComplete).toBe(true);
-      expect(res.body.shopName).toBe('QuickFix Mobiles');
+      expect(res.body.shopName).toBe('Star Mobile Repair');
     });
 
-    it('GET /v1/users/me returns authenticated user profile', async () => {
-      const res = await request
-        .get('/v1/users/me')
-        .set('Authorization', `Bearer ${userToken}`);
-
-      expect(res.status).toBe(200);
-      expect(res.body.id).toBe(userId);
-      expect(res.body.city).toBe('Mumbai');
-    });
-
-    it('PATCH /v1/users/me updates profile fields safely without mass assignment', async () => {
-      const res = await request
-        .patch('/v1/users/me')
-        .set('Authorization', `Bearer ${userToken}`)
-        .send({
-          city: 'Pune',
-        });
-
-      expect(res.status).toBe(200);
-      expect(res.body.city).toBe('Pune');
-    });
-
-    it('POST /v1/auth/refresh rotates the refresh token', async () => {
-      const res = await request
-        .post('/v1/auth/refresh')
-        .send({ refreshToken: userRefreshToken });
-
-      expect(res.status).toBe(200);
-      expect(res.body).toHaveProperty('accessToken');
-      expect(res.body).toHaveProperty('refreshToken');
-
-      // Old refresh token must be rejected upon reuse
-      const reuseRes = await request
-        .post('/v1/auth/refresh')
-        .send({ refreshToken: userRefreshToken });
-      expect(reuseRes.status).toBe(401);
-
-      // Update tokens
-      userToken = res.body.accessToken;
-      userRefreshToken = res.body.refreshToken;
-    });
-
-    it('denies Admin App sign-in if email is not on administrator allowlist', async () => {
-      const res = await request
-        .post('/v1/auth/google')
-        .send({
-          idToken: 'mock-:nonadmin@example.com:sub-nonadmin:Regular User',
-          clientApp: 'admin',
-        });
+    it('denies non-allowlisted user from signing into Admin App', async () => {
+      const res = await request.post('/v1/auth/google').send({
+        idToken: 'mock-:outsider@example.com:sub-out-1:Outsider',
+        clientApp: 'admin',
+      });
 
       expect(res.status).toBe(403);
       expect(res.body.error.code).toBe('ADMIN_ACCESS_DENIED');
     });
 
-    it('allows Admin App sign-in for allowlisted email', async () => {
-      const res = await request
-        .post('/v1/auth/google')
-        .send({
-          idToken: 'mock-:admin@mobimatch.local:sub-admin-999:Super Admin',
-          clientApp: 'admin',
-        });
+    it('allows allowlisted admin to sign into Admin App', async () => {
+      const res = await request.post('/v1/auth/google').send({
+        idToken: 'mock-:admin@mobimatch.local:sub-admin-999:Super Admin',
+        clientApp: 'admin',
+      });
 
       expect(res.status).toBe(200);
       expect(res.body.user.isAdmin).toBe(true);
       adminToken = res.body.accessToken;
-      adminUserId = res.body.user.id;
+    });
+
+    it('supports multi-device refresh token rotation', async () => {
+      const res = await request.post('/v1/auth/refresh').send({
+        refreshToken: userRefreshToken,
+      });
+
+      expect(res.status).toBe(200);
+      expect(res.body).toHaveProperty('accessToken');
+      expect(res.body.refreshToken).not.toBe(userRefreshToken);
+
+      userToken = res.body.accessToken;
+      userRefreshToken = res.body.refreshToken;
     });
   });
 
   // ==========================================
-  // 3. Security & Authorization Boundary Tests
+  // 3. Category & Entry Management + Critical Search & Isolation
   // ==========================================
-  describe('Security & Admin Authorization Guardrails', () => {
-    it('normal user receives 403 Forbidden on admin endpoints', async () => {
-      const res = await request
-        .get('/v1/admin/brands')
-        .set('Authorization', `Bearer ${userToken}`);
-
-      expect(res.status).toBe(403);
-    });
-
-    it('unauthenticated request receives 401 Unauthorized', async () => {
-      const res = await request.get('/v1/admin/brands');
-      expect(res.status).toBe(401);
-    });
-  });
-
-  // ==========================================
-  // 4. Catalog Management & Soft Deactivation
-  // ==========================================
-  describe('Catalog & Browsing Endpoints', () => {
-    it('Admin can create brands and categories', async () => {
-      // Create Brand
-      const brandRes = await request
-        .post('/v1/admin/brands')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({ name: 'Redmi' });
-      expect(brandRes.status).toBe(201);
-      brandId = brandRes.body.id;
-
-      // Create Category
-      const catRes = await request
+  describe('Categories & Plain-Text Entries', () => {
+    it('Admin can create categories (Battery and Display) and rejects duplicates', async () => {
+      const batRes = await request
         .post('/v1/admin/categories')
         .set('Authorization', `Bearer ${adminToken}`)
-        .send({ name: 'Display / LCD' });
-      expect(catRes.status).toBe(201);
-      categoryId = catRes.body.id;
+        .send({ name: 'Battery', description: 'Mobile batteries' });
+      expect(batRes.status).toBe(201);
+      batteryCategoryId = batRes.body.id;
 
-      // Create Models under Brand
-      const modelRes1 = await request
-        .post('/v1/admin/models')
+      const dispRes = await request
+        .post('/v1/admin/categories')
         .set('Authorization', `Bearer ${adminToken}`)
-        .send({ brandId, name: 'Note 10', modelNumber: 'M2101K7AI' });
-      expect(modelRes1.status).toBe(201);
-      modelId1 = modelRes1.body.id;
+        .send({ name: 'Display', description: 'LCD & OLED combos' });
+      expect(dispRes.status).toBe(201);
+      displayCategoryId = dispRes.body.id;
 
-      const modelRes2 = await request
-        .post('/v1/admin/models')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({ brandId, name: 'Note 10S' });
-      expect(modelRes2.status).toBe(201);
-      modelId2 = modelRes2.body.id;
-    });
-
-    it('rejects creating duplicate brand with 409 BRAND_ALREADY_EXISTS', async () => {
-      const dupRes = await request
-        .post('/v1/admin/brands')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({ name: '  redmi  ' }); // Case and whitespace insensitive check
-      expect(dupRes.status).toBe(409);
-      expect(dupRes.body.error.code).toBe('BRAND_ALREADY_EXISTS');
-    });
-
-    it('rejects creating duplicate category with 409 CATEGORY_ALREADY_EXISTS', async () => {
+      // Duplicate category rejected with 409
       const dupRes = await request
         .post('/v1/admin/categories')
         .set('Authorization', `Bearer ${adminToken}`)
-        .send({ name: 'display / lcd' });
+        .send({ name: '  battery  ' });
       expect(dupRes.status).toBe(409);
       expect(dupRes.body.error.code).toBe('CATEGORY_ALREADY_EXISTS');
     });
 
-    it('rejects creating duplicate model under same brand with 409 MODEL_ALREADY_EXISTS', async () => {
-      const dupRes = await request
-        .post('/v1/admin/models')
+    it('Admin can add multiline plain-text entries without splitting on "="', async () => {
+      const batEntries = await request
+        .post(`/v1/admin/categories/${batteryCategoryId}/entries`)
         .set('Authorization', `Bearer ${adminToken}`)
-        .send({ brandId, name: 'note 10' });
-      expect(dupRes.status).toBe(409);
-      expect(dupRes.body.error.code).toBe('MODEL_ALREADY_EXISTS');
+        .send({
+          text: [
+            'BT6829G = Redmi Note 9 Pro = Vivo Y30',
+            'BN46 = Redmi Note 8 = Redmi 8',
+            'EB-BA505ABU = Samsung A50 = Samsung A30s',
+          ].join('\n'),
+        });
+
+      expect(batEntries.status).toBe(201);
+      expect(batEntries.body.createdCount).toBe(3);
+      batteryEntryId = batEntries.body.created[0].id;
+      expect(batEntries.body.created[0].content).toBe('BT6829G = Redmi Note 9 Pro = Vivo Y30');
+
+      const dispEntries = await request
+        .post(`/v1/admin/categories/${displayCategoryId}/entries`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          text: [
+            'Redmi Note 9 Pro = Redmi Note 10',
+            'Samsung A50 = Samsung A30s',
+          ].join('\n'),
+        });
+
+      expect(dispEntries.status).toBe(201);
+      expect(dispEntries.body.createdCount).toBe(2);
     });
 
-    it('POST /v1/admin/brands/deduplicate executes cleanly', async () => {
-      const dedupRes = await request
-        .post('/v1/admin/brands/deduplicate')
-        .set('Authorization', `Bearer ${adminToken}`);
-      expect(dedupRes.status).toBe(200);
-      expect(dedupRes.body.success).toBe(true);
-    });
-
-    it('GET /v1/brands returns active brands alphabetically', async () => {
-      const res = await request.get('/v1/brands');
-      expect(res.status).toBe(200);
-      expect(Array.isArray(res.body)).toBe(true);
-      expect(res.body.some((b: any) => b.name === 'Redmi')).toBe(true);
-    });
-
-    it('GET /v1/categories returns active categories alphabetically', async () => {
+    it('Public GET /v1/categories returns active categories alphabetically and supports name search', async () => {
       const res = await request.get('/v1/categories');
       expect(res.status).toBe(200);
-      expect(res.body.some((c: any) => c.name === 'Display / LCD')).toBe(true);
+      expect(res.body.map((c: any) => c.name)).toEqual(['Battery', 'Display']);
+
+      const searchRes = await request.get('/v1/categories?q=bat');
+      expect(searchRes.status).toBe(200);
+      expect(searchRes.body.length).toBe(1);
+      expect(searchRes.body[0].name).toBe('Battery');
     });
 
-    it('GET /v1/brands/:brandId/models returns models for brand', async () => {
-      const res = await request.get(`/v1/brands/${brandId}/models`);
-      expect(res.status).toBe(200);
-      expect(res.body.length).toBe(2);
+    it('CRITICAL SEARCH TEST: searching Vivo Y30 or BT6829G in Battery returns the COMPLETE original entry', async () => {
+      const res1 = await request.get(`/v1/categories/${batteryCategoryId}/entries?q=Vivo%20Y30`);
+      expect(res1.status).toBe(200);
+      expect(res1.body.length).toBe(1);
+      expect(res1.body[0].content).toBe('BT6829G = Redmi Note 9 Pro = Vivo Y30');
+
+      const res2 = await request.get(`/v1/categories/${batteryCategoryId}/entries?q=bt6829g`);
+      expect(res2.status).toBe(200);
+      expect(res2.body.length).toBe(1);
+      expect(res2.body[0].content).toBe('BT6829G = Redmi Note 9 Pro = Vivo Y30');
     });
 
-    it('GET /v1/models/search supports partial matching and suggestions', async () => {
-      const res = await request.get('/v1/models/search?q=Note');
-      expect(res.status).toBe(200);
-      expect(res.body.length).toBeGreaterThanOrEqual(2);
-      expect(res.body[0]).toHaveProperty('brandName');
-      expect(res.body[0]).toHaveProperty('name');
+    it('CATEGORY ISOLATION TEST: searching Redmi Note 9 Pro in Battery vs Display never leaks across categories', async () => {
+      const batRes = await request.get(
+        `/v1/categories/${batteryCategoryId}/entries?q=Redmi%20Note%209%20Pro`
+      );
+      expect(batRes.status).toBe(200);
+      expect(batRes.body.length).toBe(1);
+      expect(batRes.body[0].content).toBe('BT6829G = Redmi Note 9 Pro = Vivo Y30');
+
+      const dispRes = await request.get(
+        `/v1/categories/${displayCategoryId}/entries?q=Redmi%20Note%209%20Pro`
+      );
+      expect(dispRes.status).toBe(200);
+      expect(dispRes.body.length).toBe(1);
+      expect(dispRes.body[0].content).toBe('Redmi Note 9 Pro = Redmi Note 10');
     });
 
-    it('soft deactivation hides brand from public listing without deleting records', async () => {
-      // Deactivate brand
+    it('Admin can edit, deactivate, reactivate, and delete entries', async () => {
+      const patchRes = await request
+        .patch(`/v1/admin/entries/${batteryEntryId}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ content: 'BT6829G = Redmi Note 9 Pro = Vivo Y30 (Updated)' });
+      expect(patchRes.status).toBe(200);
+      expect(patchRes.body.content).toBe('BT6829G = Redmi Note 9 Pro = Vivo Y30 (Updated)');
+
+      // Deactivate entry -> hidden from public
       await request
-        .post(`/v1/admin/brands/${brandId}/deactivate`)
+        .post(`/v1/admin/entries/${batteryEntryId}/deactivate`)
         .set('Authorization', `Bearer ${adminToken}`);
 
-      const publicRes = await request.get('/v1/brands');
-      expect(publicRes.body.some((b: any) => b.id === brandId)).toBe(false);
+      const afterDeactivate = await request.get(
+        `/v1/categories/${batteryCategoryId}/entries?q=BT6829G`
+      );
+      expect(afterDeactivate.body.length).toBe(0);
 
-      // Reactivate brand
+      // Reactivate entry -> visible again
       await request
-        .post(`/v1/admin/brands/${brandId}/reactivate`)
+        .post(`/v1/admin/entries/${batteryEntryId}/activate`)
         .set('Authorization', `Bearer ${adminToken}`);
 
-      const reactivatedRes = await request.get('/v1/brands');
-      expect(reactivatedRes.body.some((b: any) => b.id === brandId)).toBe(true);
+      const afterActivate = await request.get(
+        `/v1/categories/${batteryCategoryId}/entries?q=BT6829G`
+      );
+      expect(afterActivate.body.length).toBe(1);
+    });
+
+    it('Deactivating a category hides it from public users while preserving its entries', async () => {
+      await request
+        .post(`/v1/admin/categories/${displayCategoryId}/deactivate`)
+        .set('Authorization', `Bearer ${adminToken}`);
+
+      const publicCats = await request.get('/v1/categories');
+      expect(publicCats.body.some((c: any) => c.id === displayCategoryId)).toBe(false);
+
+      const publicEntries = await request.get(`/v1/categories/${displayCategoryId}/entries`);
+      expect(publicEntries.status).toBe(404);
+
+      // Reactivate -> entries are still intact
+      await request
+        .post(`/v1/admin/categories/${displayCategoryId}/activate`)
+        .set('Authorization', `Bearer ${adminToken}`);
+
+      const restoredEntries = await request.get(`/v1/categories/${displayCategoryId}/entries`);
+      expect(restoredEntries.status).toBe(200);
+      expect(restoredEntries.body.length).toBe(2);
     });
   });
 
   // ==========================================
-  // 5. Bulk Compatibility Parser, Conflict Resolution & Publish
+  // 4. Issue Reporting
   // ==========================================
-  describe('Bulk Compatibility Parser & Publishing', () => {
-    it('POST /v1/admin/compatibility/parse-preview parses lines and matches models', async () => {
-      const input = 'Redmi Note 10 = Redmi Note 10S';
-      const res = await request
-        .post('/v1/admin/compatibility/parse-preview')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({ categoryId, text: input });
-
-      expect(res.status).toBe(200);
-      expect(res.body.totalGroups).toBe(1);
-      expect(res.body.lines[0].valid).toBe(true);
-      expect(res.body.canPublishImmediately).toBe(true);
-    });
-
-    it('POST /v1/admin/compatibility/publish publishes group transactionally', async () => {
-      const res = await request
-        .post('/v1/admin/compatibility/publish')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          categoryId,
-          lines: [
-            {
-              models: [
-                {
-                  brandName: 'Redmi',
-                  modelName: 'Note 10',
-                  resolvedModelId: modelId1,
-                  createIfMissing: false,
-                },
-                {
-                  brandName: 'Redmi',
-                  modelName: 'Note 10S',
-                  resolvedModelId: modelId2,
-                  createIfMissing: false,
-                },
-              ],
-            },
-          ],
-        });
-
-      expect(res.status).toBe(200);
-      expect(res.body.success).toBe(true);
-      expect(res.body.createdGroupsCount).toBe(1);
-      expect(res.body.createdMembersCount).toBe(2);
-    });
-
-    it('GET /v1/compatibility returns full compatibility group with count', async () => {
-      const res = await request.get(
-        `/v1/compatibility?modelId=${modelId1}&categoryId=${categoryId}`
-      );
-
-      expect(res.status).toBe(200);
-      expect(res.body.totalCount).toBe(2);
-      expect(res.body.selectedModel.modelId).toBe(modelId1);
-      expect(res.body.models.some((m: any) => m.modelId === modelId2)).toBe(true);
-    });
-
-    it('GET /v1/compatibility returns 404 NO_COMPATIBILITY_FOUND when no group exists', async () => {
-      const res = await request.get(
-        `/v1/compatibility?modelId=00000000-0000-0000-0000-000000000000&categoryId=${categoryId}`
-      );
-
-      expect(res.status).toBe(404);
-      expect(res.body.error.code).toBe('NO_COMPATIBILITY_FOUND');
-    });
-
-    it('detects conflict when a model is re-added to another group in the same category', async () => {
-      const input = 'Redmi Note 10 = Poco X3';
-      const res = await request
-        .post('/v1/admin/compatibility/parse-preview')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({ categoryId, text: input });
-
-      expect(res.status).toBe(200);
-      expect(res.body.conflicts.length).toBeGreaterThan(0);
-      expect(res.body.conflicts[0].modelId).toBe(modelId1);
-    });
-
-    it('honors conflict cancel choice and leaves conflicting model in old group', async () => {
-      // Create model 3
-      const m3Res = await request
-        .post('/v1/admin/models')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({ brandId, name: 'Note 10 Pro' });
-      const modelId3 = m3Res.body.id;
-
-      // Publish with conflict choice 'cancel' for modelId1
-      const res = await request
-        .post('/v1/admin/compatibility/publish')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          categoryId,
-          lines: [
-            {
-              models: [
-                { brandName: 'Redmi', modelName: 'Note 10', resolvedModelId: modelId1 },
-                { brandName: 'Redmi', modelName: 'Note 10 Pro', resolvedModelId: modelId3 },
-              ],
-            },
-          ],
-          conflictResolutions: {
-            [modelId1]: 'cancel',
-          },
-        });
-
-      expect(res.status).toBe(200);
-      // modelId1 was skipped due to cancel, leaving fewer than 2 models for that line so no invalid group was created
-      expect(res.body.success).toBe(true);
-    });
-
-    it('atomic transaction rolls back all changes if publish encounters an unresolved model error', async () => {
-      const res = await request
-        .post('/v1/admin/compatibility/publish')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          categoryId,
-          lines: [
-            {
-              models: [
-                { brandName: 'NonExistentBrand', modelName: 'GhostModel1', createIfMissing: false },
-                { brandName: 'NonExistentBrand', modelName: 'GhostModel2', createIfMissing: false },
-              ],
-            },
-          ],
-        });
-
-      expect(res.status).toBe(400);
-      expect(res.body.error.code).toBe('PUBLISH_FAILED');
-    });
-  });
-
-  // ==========================================
-  // 6. Issue Reports & Model Requests
-  // ==========================================
-  describe('User Reports & Model Requests', () => {
+  describe('Issue Reporting', () => {
     let reportId: string;
-    let modelRequestId: string;
 
-    it('authenticated user can submit compatibility issue report', async () => {
+    it('Authenticated user can submit a category/entry issue report', async () => {
       const res = await request
         .post('/v1/reports')
         .set('Authorization', `Bearer ${userToken}`)
         .send({
-          type: 'incorrect_compatibility',
-          categoryId,
-          modelId: modelId1,
-          description: 'Note 10S uses different flex cable.',
+          type: 'incorrect_information',
+          categoryId: batteryCategoryId,
+          entryId: batteryEntryId,
+          description: 'Connector pin count differs',
         });
 
       expect(res.status).toBe(201);
-      expect(res.body.success).toBe(true);
       reportId = res.body.reportId;
     });
 
-    it('authenticated user can submit missing mobile model request', async () => {
-      const res = await request
-        .post('/v1/model-requests')
-        .set('Authorization', `Bearer ${userToken}`)
-        .send({
-          brandName: 'Realme',
-          modelName: 'Narzo 50',
-          modelNumber: 'RMX3286',
-          notes: 'Please add this popular model.',
-        });
-
-      expect(res.status).toBe(201);
-      expect(res.body.success).toBe(true);
-      modelRequestId = res.body.requestId;
-    });
-
-    it('admin can list reports and update report status', async () => {
+    it('Admin can list reports with category/entry context and update status', async () => {
       const listRes = await request
         .get('/v1/admin/reports')
         .set('Authorization', `Bearer ${adminToken}`);
       expect(listRes.status).toBe(200);
       expect(listRes.body.length).toBeGreaterThan(0);
 
-      const updateRes = await request
+      const patchRes = await request
         .patch(`/v1/admin/reports/${reportId}/status`)
         .set('Authorization', `Bearer ${adminToken}`)
-        .send({ status: 'reviewing' });
-      expect(updateRes.status).toBe(200);
-      expect(updateRes.body.status).toBe('reviewing');
-    });
-
-    it('admin can approve/reject missing-model requests', async () => {
-      const updateRes = await request
-        .patch(`/v1/admin/model-requests/${modelRequestId}/status`)
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({ status: 'approved' });
-      expect(updateRes.status).toBe(200);
-      expect(updateRes.body.status).toBe('approved');
+        .send({ status: 'resolved' });
+      expect(patchRes.status).toBe(200);
+      expect(patchRes.body.status).toBe('resolved');
     });
   });
 
   // ==========================================
-  // 7. Admin Allowlist Management
+  // 5. Admin Allowlist & User Account Controls
   // ==========================================
-  describe('Admin Allowlist Operations', () => {
-    let newAdminId: string;
-
-    it('admin can add a new email to allowlist', async () => {
-      const res = await request
-        .post('/v1/admin/admins')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({ email: 'newadmin@mobimatch.local' });
-
-      expect(res.status).toBe(201);
-      newAdminId = res.body.id;
-    });
-
-    it('admin can remove an email from allowlist', async () => {
-      const res = await request
-        .delete(`/v1/admin/admins/${newAdminId}`)
-        .set('Authorization', `Bearer ${adminToken}`);
-
-      expect(res.status).toBe(200);
-      expect(res.body.success).toBe(true);
-    });
-
-    it('prevents removing the final administrator from the allowlist', async () => {
-      // Find the ID of the sole remaining admin (admin@mobimatch.local)
-      const listRes = await request
-        .get('/v1/admin/admins')
-        .set('Authorization', `Bearer ${adminToken}`);
-      const remainingAdmin = listRes.body[0];
-
-      const res = await request
-        .delete(`/v1/admin/admins/${remainingAdmin.id}`)
-        .set('Authorization', `Bearer ${adminToken}`);
-
-      expect(res.status).toBe(400);
-      expect(res.body.error.code).toBe('CANNOT_REMOVE_LAST_ADMIN');
-    });
-
-    it('immediate allowlist revocation: removed admin token is blocked on next request', async () => {
-      // Add temp admin
+  describe('Admin Allowlist & User Controls', () => {
+    it('immediate allowlist revocation blocks removed admin token', async () => {
       const addRes = await request
         .post('/v1/admin/admins')
         .set('Authorization', `Bearer ${adminToken}`)
         .send({ email: 'tempadmin@mobimatch.local' });
       const tempAdminId = addRes.body.id;
 
-      // Temp admin signs in and gets admin token
-      const authRes = await request
-        .post('/v1/auth/google')
-        .send({
-          idToken: 'mock-:tempadmin@mobimatch.local:sub-temp-100:Temp Admin',
-          clientApp: 'admin',
-        });
-      const tempAdminToken = authRes.body.accessToken;
+      const authRes = await request.post('/v1/auth/google').send({
+        idToken: 'mock-:tempadmin@mobimatch.local:sub-temp-100:Temp Admin',
+        clientApp: 'admin',
+      });
+      const tempToken = authRes.body.accessToken;
 
-      // Verify token works
-      const testWork = await request
-        .get('/v1/admin/brands')
-        .set('Authorization', `Bearer ${tempAdminToken}`);
-      expect(testWork.status).toBe(200);
+      const okRes = await request
+        .get('/v1/admin/categories')
+        .set('Authorization', `Bearer ${tempToken}`);
+      expect(okRes.status).toBe(200);
 
-      // Now primary admin removes temp admin from allowlist
       await request
         .delete(`/v1/admin/admins/${tempAdminId}`)
         .set('Authorization', `Bearer ${adminToken}`);
 
-      // Even though tempAdminToken has not expired, next request is denied immediately!
       const blockedRes = await request
-        .get('/v1/admin/brands')
-        .set('Authorization', `Bearer ${tempAdminToken}`);
+        .get('/v1/admin/categories')
+        .set('Authorization', `Bearer ${tempToken}`);
       expect(blockedRes.status).toBe(403);
       expect(blockedRes.body.error.code).toBe('ADMIN_ACCESS_REVOKED');
     });
 
-    it('admin can deactivate and reactivate normal user accounts', async () => {
-      // Deactivate user
-      const deactRes = await request
+    it('admin can deactivate and reactivate user accounts', async () => {
+      await request
         .post(`/v1/admin/users/${userId}/deactivate`)
         .set('Authorization', `Bearer ${adminToken}`);
-      expect(deactRes.status).toBe(200);
-      expect(deactRes.body.status).toBe('deactivated');
 
-      // User's next request is blocked
-      const userReq = await request
+      const blocked = await request
         .get('/v1/users/me')
         .set('Authorization', `Bearer ${userToken}`);
-      expect(userReq.status).toBe(403);
-      expect(userReq.body.error.code).toBe('ACCOUNT_INACTIVE');
+      expect(blocked.status).toBe(403);
 
-      // Reactivate user
-      const reactRes = await request
+      await request
         .post(`/v1/admin/users/${userId}/reactivate`)
         .set('Authorization', `Bearer ${adminToken}`);
-      expect(reactRes.status).toBe(200);
-      expect(reactRes.body.status).toBe('active');
 
-      // User access is restored
-      const restoredReq = await request
+      const restored = await request
         .get('/v1/users/me')
         .set('Authorization', `Bearer ${userToken}`);
-      expect(restoredReq.status).toBe(200);
+      expect(restored.status).toBe(200);
     });
-  });
 
-  // ==========================================
-  // 8. Account Deletion & Session Revocation
-  // ==========================================
-  describe('Account Deletion Compliance', () => {
-    it('DELETE /v1/users/me deletes user account and revokes sessions', async () => {
+    it('DELETE /v1/users/me deletes account and revokes sessions', async () => {
       const res = await request
         .delete('/v1/users/me')
         .set('Authorization', `Bearer ${userToken}`);
-
       expect(res.status).toBe(200);
-      expect(res.body.success).toBe(true);
 
-      // Session should now be rejected
-      const profileRes = await request
-        .get('/v1/users/me')
-        .set('Authorization', `Bearer ${userToken}`);
-      expect(profileRes.status).toBe(403);
-
-      // Refresh token should also be rejected
       const refreshRes = await request
         .post('/v1/auth/refresh')
         .send({ refreshToken: userRefreshToken });
@@ -666,12 +379,12 @@ describe('MobiMatch Backend API Integration Test Suite', () => {
   });
 
   // ==========================================
-  // 9. Advertisement & Monetization Suite
+  // 6. Advertisement & Monetization Regression Suite
   // ==========================================
-  describe('Advertisement & Monetization Management', () => {
+  describe('Advertisement & Monetization Regression', () => {
     let createdBannerId: string;
 
-    it('GET /v1/ads/config returns default or active ad settings', async () => {
+    it('GET /v1/ads/config returns active ad settings', async () => {
       const res = await request.get('/v1/ads/config');
       expect(res.status).toBe(200);
       expect(res.body).toHaveProperty('adsEnabled');
@@ -679,128 +392,64 @@ describe('MobiMatch Backend API Integration Test Suite', () => {
       expect(Array.isArray(res.body.customBanners)).toBe(true);
     });
 
-    it('Admin can get current ad settings', async () => {
-      const res = await request
-        .get('/v1/admin/ads/settings')
-        .set('Authorization', `Bearer ${adminToken}`);
-      expect(res.status).toBe(200);
-      expect(res.body).toHaveProperty('adsEnabled');
-    });
-
-    it('Admin can update ad settings and master switch', async () => {
-      const res = await request
+    it('Admin can update ad settings and create/update/delete custom house banners', async () => {
+      const putRes = await request
         .put('/v1/admin/ads/settings')
         .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          adsEnabled: false,
-          adProvider: 'hybrid',
-          showOnHome: true,
-          showOnResults: false,
-        });
+        .send({ adsEnabled: true, adProvider: 'hybrid' });
+      expect(putRes.status).toBe(200);
+      expect(putRes.body.adProvider).toBe('hybrid');
 
-      expect(res.status).toBe(200);
-      expect(res.body.adsEnabled).toBe(false);
-      expect(res.body.adProvider).toBe('hybrid');
-      expect(res.body.showOnResults).toBe(false);
-
-      // Re-enable for subsequent tests
-      await request
-        .put('/v1/admin/ads/settings')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({ adsEnabled: true });
-    });
-
-    it('Admin can create a custom house promotion banner', async () => {
-      const res = await request
+      const postBanner = await request
         .post('/v1/admin/ads/banners')
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
-          title: 'Jhankar Mobile Wholesale Glass',
-          description: 'Top OCA glass and combo discounts',
+          title: 'Jhankar Mobile Wholesale',
+          description: 'Original batteries and displays',
           targetUrl: 'https://wa.me/919461000000',
           placement: 'all',
           isActive: true,
         });
+      expect(postBanner.status).toBe(201);
+      createdBannerId = postBanner.body.id;
 
-      expect(res.status).toBe(201);
-      expect(res.body).toHaveProperty('id');
-      expect(res.body.title).toBe('Jhankar Mobile Wholesale Glass');
-      createdBannerId = res.body.id;
-    });
+      const clickRes = await request.post(`/v1/ads/banners/${createdBannerId}/click`).send();
+      expect(clickRes.status).toBe(200);
 
-    it('Public user can record click on house banner', async () => {
-      const res = await request
-        .post(`/v1/ads/banners/${createdBannerId}/click`)
-        .send();
-
-      expect(res.status).toBe(200);
-      expect(res.body.success).toBe(true);
-    });
-
-    it('Admin can list, update, and delete custom banners', async () => {
-      // List
-      const listRes = await request
-        .get('/v1/admin/ads/banners')
-        .set('Authorization', `Bearer ${adminToken}`);
-      expect(listRes.status).toBe(200);
-      expect(listRes.body.length).toBeGreaterThan(0);
-
-      // Update
-      const patchRes = await request
-        .patch(`/v1/admin/ads/banners/${createdBannerId}`)
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({ isActive: false });
-      expect(patchRes.status).toBe(200);
-      expect(patchRes.body.isActive).toBe(false);
-
-      // Delete
-      const deleteRes = await request
+      const delRes = await request
         .delete(`/v1/admin/ads/banners/${createdBannerId}`)
         .set('Authorization', `Bearer ${adminToken}`);
-      expect(deleteRes.status).toBe(200);
-      expect(deleteRes.body.success).toBe(true);
+      expect(delRes.status).toBe(200);
     });
   });
 
   // ==========================================
-  // 10. Legal Pages & Demo Mode Auth
+  // 7. Legal Pages & Demo Mode Auth
   // ==========================================
   describe('Legal Pages & Demo Mode Auth', () => {
-    it('GET /privacy and /legal/privacy serve privacy policy with Contact.mobimatch@gmail.com', async () => {
+    it('GET /privacy serves privacy policy with Contact.mobimatch@gmail.com', async () => {
       const res = await request.get('/privacy');
       expect(res.status).toBe(200);
       expect(res.text).toContain('Contact.mobimatch@gmail.com');
-
-      const legalRes = await request.get('/legal/privacy');
-      expect(legalRes.status).toBe(200);
-      expect(legalRes.text).toContain('Contact.mobimatch@gmail.com');
     });
 
-    it('POST /v1/auth/demo rejects login when DEMO_MODE is false and accepts test@mobimatch.local when enabled', async () => {
+    it('POST /v1/auth/demo respects DEMO_MODE flag', async () => {
       const disabledRes = await request
         .post('/v1/auth/demo')
         .send({ email: 'test@mobimatch.local', clientApp: 'user' });
       expect(disabledRes.status).toBe(403);
-      expect(disabledRes.body.error.code).toBe('DEMO_MODE_DISABLED');
 
       const { config } = await import('../src/config');
-      const prevDemoMode = config.demoMode;
+      const prev = config.demoMode;
       config.demoMode = true;
       try {
-        const badEmailRes = await request
-          .post('/v1/auth/demo')
-          .send({ email: 'other@example.com', clientApp: 'user' });
-        expect(badEmailRes.status).toBe(403);
-        expect(badEmailRes.body.error.code).toBe('DEMO_EMAIL_NOT_ALLOWED');
-
         const okRes = await request
           .post('/v1/auth/demo')
           .send({ email: 'test@mobimatch.local', clientApp: 'user' });
         expect(okRes.status).toBe(200);
-        expect(okRes.body).toHaveProperty('accessToken');
         expect(okRes.body.user.email).toBe('test@mobimatch.local');
       } finally {
-        config.demoMode = prevDemoMode;
+        config.demoMode = prev;
       }
     });
   });

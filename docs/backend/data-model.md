@@ -1,139 +1,80 @@
-# Backend Data Model
+# Backend Data Model — MobiMatch v2
 
-This is a minimal relational model proposal. Use migrations. Names can be adapted to ORM conventions while preserving constraints and semantics.
+## Design principle
 
-## 1. `users`
+Store category entries as opaque text. Do not create structured brand/model/part entities from the words in an entry.
 
-- `id` UUID primary key.
-- `google_sub` text unique not null — verified Google subject identifier.
-- `email` citext/text not null — verified email snapshot.
-- `name` text not null — Google profile snapshot.
-- `phone` text not null.
-- `shop_name` text not null.
-- `city` text not null.
-- `status` enum: `active`, `deactivated`, `deleted`.
-- `terms_accepted_at` timestamptz not null.
-- `privacy_accepted_at` timestamptz not null.
-- `created_at`, `updated_at`.
-- `deleted_at` nullable.
+## Core tables
 
-Do not use email as the stable Google identity key. Google subject (`sub`) is the stable account identifier. Do not store unnecessary Google tokens.
+### `categories`
+- `id`: UUID primary key
+- `name`: text, required
+- `name_search`: optional normalized/search column, or use database expression index
+- `is_active`: boolean, default true
+- `created_at`, `updated_at`: timestamps
+- `deleted_at`: nullable timestamp for archive/soft delete
 
-## 2. `admin_allowlist`
+Category names should be unique among non-deleted records using case-insensitive uniqueness, unless product owner later explicitly allows duplicates.
 
-- `id` UUID primary key.
-- `email_normalized` citext unique not null.
-- `added_by_admin_id` nullable FK to users.
-- `created_at` timestamptz.
+### `category_entries`
+- `id`: UUID primary key
+- `category_id`: UUID foreign key to categories
+- `content`: text, required; exact administrator-entered value
+- `is_active`: boolean, default true
+- `created_by_admin_id`: reference to admin/user identity as appropriate
+- `updated_by_admin_id`: nullable reference
+- `created_at`, `updated_at`: timestamps
+- `deleted_at`: nullable timestamp for archive/soft delete
 
-Admin status is derived from verified identity email matching this table. No client-editable `is_admin` flag. First admin is bootstrapped from `INITIAL_ADMIN_EMAIL` once during initial deployment/seed. Do not automatically reinsert it on each startup.
+Each entry belongs to exactly one category. Do not split content by equals signs, commas, pipes, hyphens, spaces, or line breaks. Do not create child rows from its contents.
 
-## 3. `sessions`
+### `users`
+Store Google subject identifier as the stable external identity key, email, Google-managed name, phone, shop name, city, account status, and timestamps. Do not use email alone as the Google identity key.
 
-- `id` UUID primary key.
-- `user_id` FK users.
-- `refresh_token_hash` text unique not null.
-- `device_label` text nullable (user-provided or generic; do not fingerprint device).
-- `created_at`, `last_used_at`, `expires_at`, `revoked_at`.
+### `admin_allowlist`
+- `id`: UUID
+- `email_normalized`: unique email
+- `created_at`, `created_by`
 
-Store only hashed refresh tokens. Support revoking one session and all sessions for a user. Avoid collecting hardware identifiers.
+The backend must check allowlist membership on every protected admin request or use immediate revocation with equivalent guarantees.
 
-## 4. `brands`
+### `issue_reports`
+- `id`: UUID
+- `user_id`: user reference
+- `category_id`: nullable category reference
+- `category_entry_id`: nullable entry reference
+- `report_type`: enum/string from allowed values
+- `description`: nullable text
+- `status`: e.g. open, reviewing, resolved, rejected
+- timestamps
 
-- `id` UUID primary key.
-- `name` text not null.
-- `normalized_name` text not null, indexed.
-- `is_active` boolean not null default true.
-- `created_at`, `updated_at`, `deactivated_at`.
+### `user_sessions` (if application-managed refresh sessions are persisted)
+Store hashed refresh-token/session identifiers, user reference, device/session metadata where appropriate, expiry/revocation timestamps. Never store raw refresh tokens.
 
-Normal user APIs return active brands only. Deactivation preserves rows and relationships.
+## Search indexes
 
-## 5. `mobile_models`
+- Case-insensitive category-name index for Home category search.
+- Category-scoped entry search index. For substring matching, consider PostgreSQL `pg_trgm` GIN index on `content` plus `category_id` filtering, or a simpler `ILIKE` approach if dataset size is small.
+- Always return `category_entries.content` as stored.
 
-- `id` UUID primary key.
-- `brand_id` FK brands not null.
-- `name` text not null.
-- `normalized_name` text not null.
-- `model_number` text nullable; duplicates allowed.
-- `is_active` boolean not null default true.
-- `created_at`, `updated_at`, `deactivated_at`.
+## Redis
 
-Indexes: `(brand_id, normalized_name)`, normalized model name, optional model number. Do not enforce global uniqueness on model number. Consider uniqueness on `(brand_id, normalized_name)` only if owner approves the normalization rule; otherwise detect duplicate candidates in admin UI.
+Redis is an optimization only. PostgreSQL remains source of truth. Cache only public category lists and public category entry search results. Include category ID and search term/scope in keys. Invalidate affected keys when category or entry records are created, edited, activated/deactivated, or archived/deleted. Never cache user-specific/admin data in shared keys.
 
-## 6. `spare_part_categories`
+## Reset / migration instruction
 
-- `id` UUID primary key.
-- `name` text not null.
-- `normalized_name` text not null unique.
-- `is_active` boolean not null default true.
-- `created_at`, `updated_at`, `deactivated_at`.
+The owner confirms there is no application data to preserve and authorizes a clean reset for this redesign.
 
-User APIs return active categories alphabetically.
+Implementation requirements:
+1. Identify the configured target database and environment before running destructive SQL.
+2. Confirm it is the intended MobiMatch development database. Do not infer from a default connection string.
+3. If any data is present that the owner has not explicitly confirmed disposable, stop and take a backup/ask for confirmation.
+4. Drop only MobiMatch-owned legacy tables/schema objects that implement the old model-centric design, using a reviewed migration. Do not drop PostgreSQL system schemas, database roles, unrelated app tables, or unrelated databases.
+5. Create the new schema from versioned migrations.
+6. Remove obsolete ORM models, API routes, seed data, and tests for brands/models/compatibility groups/parser.
+7. Add migration and integration tests for category isolation and exact text preservation.
+8. Never run destructive reset automatically in production deployments. Production reset requires explicit environment guard and separate confirmation.
 
-## 7. `compatibility_groups`
+## Important invariant
 
-- `id` UUID primary key.
-- `category_id` FK spare_part_categories not null.
-- `is_active` boolean not null default true.
-- `created_by_admin_id` FK users nullable.
-- `updated_by_admin_id` FK users nullable.
-- `created_at`, `updated_at`, `deactivated_at`.
-
-## 8. `compatibility_group_members`
-
-- `id` UUID primary key.
-- `group_id` FK compatibility_groups not null.
-- `model_id` FK mobile_models not null.
-- `created_at` timestamptz.
-- Unique `(group_id, model_id)`.
-
-MVP business rule: for a given category and active model, there should be at most one active group membership. Enforce this in the publish transaction and conflict validator. Avoid a schema shape that prevents a future model from belonging to multiple groups in one category; the future product may distinguish part variants.
-
-## 9. `issue_reports`
-
-- `id` UUID primary key.
-- `user_id` FK users nullable after deletion/anonymization.
-- `type` enum: `incorrect_compatibility`, `wrong_mobile_model`, `missing_compatible_model`, `other`.
-- `category_id` nullable FK categories.
-- `model_id` nullable FK mobile_models.
-- `group_id` nullable FK compatibility_groups.
-- `description` text nullable with length limit.
-- `status` enum: `open`, `reviewing`, `resolved`, `rejected`.
-- `created_at`, `updated_at`.
-
-## 10. `model_requests`
-
-- `id` UUID primary key.
-- `user_id` FK users nullable after deletion/anonymization.
-- `brand_name_submitted` text not null.
-- `model_name_submitted` text not null.
-- `model_number_submitted` text nullable.
-- `notes` text nullable.
-- `status` enum: `pending`, `approved`, `rejected`.
-- `reviewed_by_admin_id` FK users nullable.
-- `reviewed_at`, `created_at`, `updated_at`.
-
-Approval does not auto-create model; admin must confirm/create it.
-
-## 11. Optional `compatibility_publish_snapshots`
-
-Only add if basic restore is feasible within the project budget:
-
-- `id` UUID primary key.
-- `category_id` FK.
-- `snapshot_json` JSONB containing prior group membership for affected category/models.
-- `created_by_admin_id` FK users.
-- `created_at`.
-
-Keep snapshots bounded (e.g. last successful publish per category) rather than building unlimited history. If not implemented, document rollback as deferred and rely on transactional publish plus database backups.
-
-## 12. Data deletion
-
-When a user deletes their account:
-
-- Revoke all sessions immediately.
-- Delete or irreversibly anonymize profile identifiers and personal data.
-- Delete or anonymize user-linked reports/requests according to the disclosed retention policy and legal requirements.
-- Do not retain personal data merely for analytics convenience.
-- Do not delete shared catalog or compatibility data that is not personal data.
-- Ensure the public deletion URL and in-app deletion flow have consistent outcomes.
+An entry inserted under Battery cannot be returned by a Display query, even if the text is identical. The category foreign key and mandatory category filter enforce this invariant.

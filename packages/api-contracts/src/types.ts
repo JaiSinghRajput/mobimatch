@@ -24,7 +24,7 @@ export type RefreshTokenRequest = z.infer<typeof RefreshTokenRequestSchema>;
 export const TokenResponseSchema = z.object({
   accessToken: z.string(),
   refreshToken: z.string(),
-  expiresIn: z.number(), // in seconds
+  expiresIn: z.number(),
   user: z.object({
     id: z.string().uuid(),
     email: z.string().email(),
@@ -74,251 +74,96 @@ export const UserProfileSchema = z.object({
 export type UserProfile = z.infer<typeof UserProfileSchema>;
 
 // ==========================================
-// Catalog Schemas & Types
+// Category-Centric Schemas & Types (v2.0)
 // ==========================================
 
-export const BrandSchema = z.object({
+export const CategorySchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
   normalizedName: z.string(),
+  description: z.string().nullable().optional(),
   isActive: z.boolean(),
+  entryCount: z.number().int().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
   deactivatedAt: z.string().nullable().optional(),
 });
-export type Brand = z.infer<typeof BrandSchema>;
+export type Category = z.infer<typeof CategorySchema>;
 
-export const MobileModelSchema = z.object({
+export const CreateCategoryRequestSchema = z.object({
+  name: z.string().trim().min(1, 'Category name is required').max(120),
+  description: z.string().trim().max(500).nullable().optional(),
+});
+export type CreateCategoryRequest = z.infer<typeof CreateCategoryRequestSchema>;
+
+export const UpdateCategoryRequestSchema = z.object({
+  name: z.string().trim().min(1, 'Category name is required').max(120).optional(),
+  description: z.string().trim().max(500).nullable().optional(),
+});
+export type UpdateCategoryRequest = z.infer<typeof UpdateCategoryRequestSchema>;
+
+export const CategoryEntrySchema = z.object({
   id: z.string().uuid(),
-  brandId: z.string().uuid(),
-  brandName: z.string().optional(),
-  name: z.string(),
-  normalizedName: z.string(),
-  modelNumber: z.string().nullable().optional(),
+  categoryId: z.string().uuid(),
+  content: z.string(),
   isActive: z.boolean(),
+  displayOrder: z.number().int(),
   createdAt: z.string(),
   updatedAt: z.string(),
-  deactivatedAt: z.string().nullable().optional(),
 });
-export type MobileModel = z.infer<typeof MobileModelSchema>;
+export type CategoryEntry = z.infer<typeof CategoryEntrySchema>;
 
-export const SparePartCategorySchema = z.object({
-  id: z.string().uuid(),
-  name: z.string(),
-  normalizedName: z.string(),
-  isActive: z.boolean(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-  deactivatedAt: z.string().nullable().optional(),
+export const CreateCategoryEntriesRequestSchema = z.object({
+  text: z.string().min(1, 'Entry text is required'),
 });
-export type SparePartCategory = z.infer<typeof SparePartCategorySchema>;
+export type CreateCategoryEntriesRequest = z.infer<typeof CreateCategoryEntriesRequestSchema>;
 
-export const ModelSearchItemSchema = z.object({
-  id: z.string().uuid(),
-  name: z.string(),
-  brandId: z.string().uuid(),
-  brandName: z.string(),
-  modelNumber: z.string().nullable().optional(),
+export const UpdateCategoryEntryRequestSchema = z.object({
+  content: z.string().trim().min(1, 'Entry content cannot be empty').max(1000).optional(),
+  isActive: z.boolean().optional(),
+  displayOrder: z.number().int().optional(),
 });
-export type ModelSearchItem = z.infer<typeof ModelSearchItemSchema>;
-
-export const CompatibilityGroupMemberItemSchema = z.object({
-  modelId: z.string().uuid(),
-  modelName: z.string(),
-  brandId: z.string().uuid(),
-  brandName: z.string(),
-  modelNumber: z.string().nullable().optional(),
-});
-export type CompatibilityGroupMemberItem = z.infer<typeof CompatibilityGroupMemberItemSchema>;
-
-export const CompatibilityResultSchema = z.object({
-  categoryId: z.string().uuid(),
-  categoryName: z.string(),
-  selectedModel: CompatibilityGroupMemberItemSchema,
-  groupId: z.string().uuid(),
-  totalCount: z.number(),
-  models: z.array(CompatibilityGroupMemberItemSchema),
-});
-export type CompatibilityResult = z.infer<typeof CompatibilityResultSchema>;
+export type UpdateCategoryEntryRequest = z.infer<typeof UpdateCategoryEntryRequestSchema>;
 
 // ==========================================
-// Compatibility Parser & Admin Publishing
-// ==========================================
-
-export const ParsedModelTokenSchema = z.object({
-  raw: z.string(),
-  normalized: z.string(),
-  brandHint: z.string().optional(),
-  modelNameHint: z.string(),
-});
-export type ParsedModelToken = z.infer<typeof ParsedModelTokenSchema>;
-
-export const ParsedLineSchema = z.object({
-  lineNumber: z.number(),
-  rawLine: z.string(),
-  tokens: z.array(ParsedModelTokenSchema),
-  error: z.string().nullable().optional(),
-});
-export type ParsedLine = z.infer<typeof ParsedLineSchema>;
-
-export const ResolvedModelMatchSchema = z.object({
-  rawInput: z.string(),
-  status: z.enum(['matched', 'missing_model', 'missing_brand', 'ambiguous']),
-  matchedModel: MobileModelSchema.nullable().optional(),
-  candidateModels: z.array(MobileModelSchema).optional(),
-  suggestedBrandName: z.string().optional(),
-  suggestedModelName: z.string().optional(),
-});
-export type ResolvedModelMatch = z.infer<typeof ResolvedModelMatchSchema>;
-
-export const ConflictItemSchema = z.object({
-  modelId: z.string().uuid(),
-  modelName: z.string(),
-  brandName: z.string(),
-  existingGroupId: z.string().uuid(),
-  proposedLineNumber: z.number(),
-  existingGroupMemberCount: z.number(),
-});
-export type ConflictItem = z.infer<typeof ConflictItemSchema>;
-
-export const ParsePreviewResponseSchema = z.object({
-  previewId: z.string(),
-  categoryId: z.string().uuid(),
-  categoryName: z.string(),
-  lines: z.array(
-    z.object({
-      lineNumber: z.number(),
-      rawLine: z.string(),
-      models: z.array(ResolvedModelMatchSchema),
-      valid: z.boolean(),
-      errorMessage: z.string().nullable().optional(),
-    })
-  ),
-  totalGroups: z.number(),
-  missingBrands: z.array(z.string()),
-  missingModels: z.array(
-    z.object({
-      brandName: z.string(),
-      modelName: z.string(),
-    })
-  ),
-  ambiguousModels: z.array(
-    z.object({
-      rawInput: z.string(),
-      candidates: z.array(MobileModelSchema),
-    })
-  ),
-  conflicts: z.array(ConflictItemSchema),
-  canPublishImmediately: z.boolean(),
-});
-export type ParsePreviewResponse = z.infer<typeof ParsePreviewResponseSchema>;
-
-export const ConflictActionSchema = z.enum(['merge', 'cancel']);
-export type ConflictAction = z.infer<typeof ConflictActionSchema>;
-
-export const PublishCompatibilityRequestSchema = z.object({
-  previewId: z.string().optional(),
-  categoryId: z.string().uuid(),
-  lines: z.array(
-    z.object({
-      models: z.array(
-        z.object({
-          brandName: z.string(),
-          modelName: z.string(),
-          modelNumber: z.string().nullable().optional(),
-          createIfMissing: z.boolean().default(false),
-          resolvedModelId: z.string().uuid().optional(),
-        })
-      ),
-    })
-  ),
-  conflictResolutions: z
-    .record(ConflictActionSchema)
-    .optional()
-    .describe('Mapping of modelId to action: merge or cancel'),
-});
-export type PublishCompatibilityRequest = z.infer<typeof PublishCompatibilityRequestSchema>;
-
-// ==========================================
-// Reports & Model Requests
+// Issue Reporting Schemas & Types
 // ==========================================
 
 export const IssueReportTypeSchema = z.enum([
-  'incorrect_compatibility',
-  'wrong_mobile_model',
-  'missing_compatible_model',
+  'incorrect_information',
+  'missing_entry',
+  'wrong_category',
   'other',
 ]);
 export type IssueReportType = z.infer<typeof IssueReportTypeSchema>;
 
-export const IssueReportStatusSchema = z.enum(['open', 'reviewing', 'resolved', 'rejected']);
+export const IssueReportStatusSchema = z.enum([
+  'open',
+  'reviewing',
+  'resolved',
+  'rejected',
+]);
 export type IssueReportStatus = z.infer<typeof IssueReportStatusSchema>;
 
 export const CreateIssueReportRequestSchema = z.object({
   type: IssueReportTypeSchema,
-  categoryId: z.string().uuid().optional(),
-  modelId: z.string().uuid().optional(),
-  groupId: z.string().uuid().optional(),
-  description: z.string().max(1000).optional(),
+  categoryId: z.string().uuid().optional().nullable(),
+  entryId: z.string().uuid().optional().nullable(),
+  description: z.string().max(1000).optional().nullable(),
 });
 export type CreateIssueReportRequest = z.infer<typeof CreateIssueReportRequestSchema>;
 
-export const IssueReportSchema = z.object({
-  id: z.string().uuid(),
-  userId: z.string().uuid().nullable(),
-  type: IssueReportTypeSchema,
-  categoryId: z.string().uuid().nullable().optional(),
-  categoryName: z.string().nullable().optional(),
-  modelId: z.string().uuid().nullable().optional(),
-  modelName: z.string().nullable().optional(),
-  groupId: z.string().uuid().nullable().optional(),
-  description: z.string().nullable().optional(),
+export const UpdateIssueReportStatusRequestSchema = z.object({
   status: IssueReportStatusSchema,
-  createdAt: z.string(),
-  updatedAt: z.string(),
 });
-export type IssueReport = z.infer<typeof IssueReportSchema>;
-
-export const ModelRequestStatusSchema = z.enum(['pending', 'approved', 'rejected']);
-export type ModelRequestStatus = z.infer<typeof ModelRequestStatusSchema>;
-
-export const CreateModelRequestSchema = z.object({
-  brandName: z.string().min(1, 'Brand name is required').max(50),
-  modelName: z.string().min(1, 'Model name is required').max(100),
-  modelNumber: z.string().max(50).optional(),
-  notes: z.string().max(500).optional(),
-});
-export type CreateModelRequest = z.infer<typeof CreateModelRequestSchema>;
-
-export const ModelRequestItemSchema = z.object({
-  id: z.string().uuid(),
-  userId: z.string().uuid().nullable(),
-  brandNameSubmitted: z.string(),
-  modelNameSubmitted: z.string(),
-  modelNumberSubmitted: z.string().nullable().optional(),
-  notes: z.string().nullable().optional(),
-  status: ModelRequestStatusSchema,
-  reviewedByAdminId: z.string().uuid().nullable().optional(),
-  reviewedAt: z.string().nullable().optional(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-});
-export type ModelRequestItem = z.infer<typeof ModelRequestItemSchema>;
+export type UpdateIssueReportStatusRequest = z.infer<typeof UpdateIssueReportStatusRequestSchema>;
 
 // ==========================================
 // Admin Allowlist & App Config
 // ==========================================
 
-export const AdminAllowlistEntrySchema = z.object({
-  id: z.string().uuid(),
-  emailNormalized: z.string(),
-  addedByAdminId: z.string().uuid().nullable().optional(),
-  createdAt: z.string(),
-});
-export type AdminAllowlistEntry = z.infer<typeof AdminAllowlistEntrySchema>;
-
 export const AddAdminAllowlistRequestSchema = z.object({
-  email: z.string().email(),
+  email: z.string().email('Valid email address is required'),
 });
 export type AddAdminAllowlistRequest = z.infer<typeof AddAdminAllowlistRequestSchema>;
 
@@ -368,9 +213,8 @@ export const UpdateAdSettingsRequestSchema = z.object({
   showOnHome: z.boolean().optional(),
   showOnResults: z.boolean().optional(),
   showOnCatalog: z.boolean().optional(),
-  bannerRefreshIntervalSec: z.number().int().optional(),
+  bannerRefreshIntervalSec: z.number().int().min(5).max(300).optional(),
 });
-export type UpdateAdSettingsRequest = z.infer<typeof UpdateAdSettingsRequestSchema>;
 
 export const CustomBannerSchema = z.object({
   id: z.string().uuid(),
@@ -383,17 +227,16 @@ export const CustomBannerSchema = z.object({
   clickCount: z.number().int(),
   impressionCount: z.number().int(),
   createdAt: z.string(),
-  updatedAt: z.string().optional(),
+  updatedAt: z.string(),
 });
 export type CustomBanner = z.infer<typeof CustomBannerSchema>;
 
 export const CreateCustomBannerRequestSchema = z.object({
-  title: z.string().min(1),
-  description: z.string().min(1),
-  imageUrl: z.string().nullable().optional(),
-  targetUrl: z.string().min(1),
-  placement: z.string().default('all'),
+  title: z.string().min(1, 'Banner title is required').max(100),
+  description: z.string().min(1, 'Banner description is required').max(200),
+  imageUrl: z.string().url().optional().nullable(),
+  targetUrl: z.string().url('Target URL must be a valid URL'),
+  placement: z.enum(['all', 'home', 'results', 'catalog']).default('all'),
   isActive: z.boolean().default(true),
 });
 export type CreateCustomBannerRequest = z.infer<typeof CreateCustomBannerRequestSchema>;
-

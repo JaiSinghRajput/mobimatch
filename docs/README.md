@@ -1,57 +1,46 @@
 # MobiMatch — Coding Agent Documentation
 
-**Status:** Implementation brief / draft for build  
-**Last policy review:** 2026-11-12  
-**Project parts:** `backend/`, `mobimatch-admin/`, `mobimatch/`
+**Revision:** 2.0 — Category-centric data model  
+**Status:** Supersedes the earlier model-centric requirements  
+**Applications:** `mobimatch` (User App), `mobimatch-admin` (Admin App), one combined backend
 
-## Read this first
+## Read and implement in this order
 
-This documentation is the source of truth for the initial MobiMatch implementation. Read the files in this order:
+1. `product/requirements.md` — source of truth for user and admin behavior.
+2. `architecture/decisions.md` — confirmed product/architecture decisions and removed concepts.
+3. `backend/data-model.md` — new minimal data model and destructive reset instruction.
+4. `backend/api-contract.md` — proposed API surface.
+5. `apps/user-app.md` and `apps/admin-app.md` — app-specific behavior.
+6. `backend/security.md` — authentication, authorization, data safety.
+7. `quality/testing.md` — acceptance tests.
+8. `release/google-play.md` — compliant Android release guidance.
+9. `delivery/phase-plan.md` — implementation sequence and budget discipline.
 
-1. `product/requirements.md`
-2. `architecture/system-architecture.md`
-3. `architecture/decisions.md`
-4. `backend/data-model.md`
-5. `backend/api-contract.md`
-6. `backend/security.md`
-7. `apps/user-app.md`
-8. `apps/admin-app.md`
-9. `release/google-play.md`
-10. `quality/testing.md`
-11. `delivery/phase-plan.md`
-
-## Required repository layout
-
-The repository must contain three independently buildable deployables:
+## Project layout
 
 ```text
-/backend             # One shared API, PostgreSQL access, Redis, migrations
-/mobimatch-admin     # Separate Android administrator app
-/mobimatch           # Android end-user app
-/docs                # This documentation
+/backend          # One API, PostgreSQL, Redis
+/mobimatch        # Android User App
+/mobimatch-admin  # Android Admin App
+/docs             # This documentation
 ```
 
-A monorepo is recommended. Shared TypeScript types and API client code may live in a small `/packages` directory, but do not merge the two Android apps into one application or create separate backend services for them.
+## Critical change in v2
 
-## Coding-agent operating rules
+MobiMatch is **category-centric**, not mobile-model-centric. A category owns independent plain-text entries. An entry is opaque text and is never parsed into brands, mobile models, part models, or compatibility relationships.
 
-- Treat confirmed requirements in these documents as requirements, not suggestions.
-- If a requirement is explicitly marked `OPEN`, do not silently invent a product decision. Choose the safest reversible implementation, document the assumption, and ask the project owner before release.
-- Do not implement Phase 2 features in the MVP.
-- Do not add analytics SDKs, ad SDKs, crash-reporting SDKs, permissions, or third-party services without documenting their data collection and getting approval.
-- Do not place secrets, OAuth client secrets, service-account credentials, signing keys, or production environment values in source control or mobile bundles.
-- Do not bypass Android security checks, Play Protect, app signing, OAuth verification, or Play policy checks.
-- Never claim a build is Play-Store-compliant merely because it compiles. Complete the release checklist and verify current Play Console requirements before submission.
-- Build one vertical slice at a time: authentication, model/category data, compatibility search, admin compatibility management, reports, then deployment hardening.
-- Keep the UI simple, accessible, phone-first, English-only for MVP, and light-theme by default.
-- Add automated tests for parser rules, conflict detection, authorization, account deletion, and compatibility search.
+Example entry under Battery:
 
-## Important release decision: Admin distribution
+`BT6829G = redmi note 9 pro = vivo y30`
 
-The earlier product decision was to distribute `mobimatch-admin` as a private APK. A directly sideloaded APK can cause Android's “install unknown apps” warning and can be scanned by Play Protect. This is normal Android security behaviour. The app must not attempt to suppress or evade it.
+The exact saved text is displayed to users. Searching for `vivo y30` in Battery returns the complete original entry. The entry does not exist in Display unless an administrator separately adds it there.
 
-If the requirement is to avoid the sideloading warning for administrators, distribute the Admin App through a Play-managed route (for example, an appropriate Play testing track or Managed Google Play private distribution where the client has a suitable managed organization). If the client insists on direct APK delivery, disclose that Android may show its standard install warning. See `release/google-play.md`.
+## Coding agent rules
 
-## Budget guardrail
-
-Agreed development fee: **₹8,000**. This is a very constrained budget for two Android apps plus a backend. Deliver the narrow core MVP only. Hosting, domain, Google Play account fees, third-party services, and ongoing operations are client-paid. Do not silently expand scope. See `delivery/phase-plan.md`.
+- Treat this documentation as the source of truth. If code or old docs conflict, follow this v2 specification.
+- Do not rebuild the old model/brand/compatibility-group parser system.
+- Do not infer entities from words inside an entry.
+- Do not silently normalize or rewrite saved entry text.
+- Use migrations and tests; never drop unrelated database objects.
+- The owner has confirmed there is no production data to preserve and has authorized resetting the existing MobiMatch application schema. Before reset, verify the target database/environment and take a backup if any environment contains data not explicitly confirmed disposable.
+- Keep the implementation within the agreed ₹8,000 MVP budget. Defer advanced features instead of implementing partial, unreliable versions.

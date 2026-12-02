@@ -1,12 +1,8 @@
 import * as SecureStore from 'expo-secure-store';
-import {
-  ParsePreviewResponse,
-  PublishCompatibilityRequest,
-  TokenResponse,
-  AppConfigResponse,
-} from '@mobimatch/api-contracts';
+import { TokenResponse, AppConfigResponse } from '@mobimatch/api-contracts';
 
-const DEFAULT_API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://mobimatch-backend-gw7a.onrender.com';
+const DEFAULT_API_URL =
+  process.env.EXPO_PUBLIC_API_URL || 'https://mobimatch-backend-gw7a.onrender.com';
 
 class AdminApiClient {
   private baseUrl: string = DEFAULT_API_URL;
@@ -50,10 +46,6 @@ class AdminApiClient {
     }
   }
 
-  getTokens() {
-    return { accessToken: this.accessToken, refreshToken: this.refreshToken };
-  }
-
   private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
     const url = `${this.baseUrl}${endpoint}`;
     const headers: Record<string, string> = {
@@ -72,11 +64,10 @@ class AdminApiClient {
     let response: Response;
     try {
       response = await fetch(url, { ...options, headers });
-    } catch (err) {
-      throw new Error('Network connection error. Please check your internet connection.');
+    } catch {
+      throw new Error('Network error: Unable to reach backend server.');
     }
 
-    // Auto-refresh token if 401 and refresh token available
     if (response.status === 401 && this.refreshToken && !endpoint.includes('/auth/refresh')) {
       const refreshed = await this.refreshSession();
       if (refreshed) {
@@ -145,44 +136,9 @@ class AdminApiClient {
       await this.request('/v1/auth/logout', {
         method: 'POST',
         body: JSON.stringify({ refreshToken: this.refreshToken }),
-      }).catch(() => { });
+      }).catch(() => {});
     }
     this.setTokens(null, null);
-  }
-
-  // Brands
-  async getBrands(): Promise<any[]> {
-    return this.request('/v1/admin/brands');
-  }
-
-  async createBrand(name: string): Promise<any> {
-    return this.request('/v1/admin/brands', {
-      method: 'POST',
-      body: JSON.stringify({ name }),
-    });
-  }
-
-  async updateBrand(id: string, name: string): Promise<any> {
-    return this.request(`/v1/admin/brands/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ name }),
-    });
-  }
-
-  async deactivateBrand(id: string): Promise<any> {
-    return this.request(`/v1/admin/brands/${id}/deactivate`, { method: 'POST' });
-  }
-
-  async reactivateBrand(id: string): Promise<any> {
-    return this.request(`/v1/admin/brands/${id}/reactivate`, { method: 'POST' });
-  }
-
-  async deduplicateBrands(): Promise<any> {
-    return this.request('/v1/admin/brands/deduplicate', { method: 'POST' });
-  }
-
-  async deleteBrand(id: string): Promise<any> {
-    return this.request(`/v1/admin/brands/${id}`, { method: 'DELETE' });
   }
 
   // Categories
@@ -190,17 +146,20 @@ class AdminApiClient {
     return this.request('/v1/admin/categories');
   }
 
-  async createCategory(name: string): Promise<any> {
+  async createCategory(name: string, description?: string | null): Promise<any> {
     return this.request('/v1/admin/categories', {
       method: 'POST',
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, description: description || null }),
     });
   }
 
-  async updateCategory(id: string, name: string): Promise<any> {
+  async updateCategory(
+    id: string,
+    data: { name?: string; description?: string | null }
+  ): Promise<any> {
     return this.request(`/v1/admin/categories/${id}`, {
       method: 'PATCH',
-      body: JSON.stringify({ name }),
+      body: JSON.stringify(data),
     });
   }
 
@@ -209,81 +168,41 @@ class AdminApiClient {
   }
 
   async reactivateCategory(id: string): Promise<any> {
-    return this.request(`/v1/admin/categories/${id}/reactivate`, { method: 'POST' });
+    return this.request(`/v1/admin/categories/${id}/activate`, { method: 'POST' });
   }
 
-  async deduplicateCategories(): Promise<any> {
-    return this.request('/v1/admin/categories/deduplicate', { method: 'POST' });
+  // Category Entries (Plain-Text)
+  async getCategoryEntries(categoryId: string): Promise<any[]> {
+    return this.request(`/v1/admin/categories/${categoryId}/entries`);
   }
 
-  async deleteCategory(id: string): Promise<any> {
-    return this.request(`/v1/admin/categories/${id}`, { method: 'DELETE' });
-  }
-
-  // Models
-  async getModels(): Promise<any[]> {
-    return this.request('/v1/admin/models');
-  }
-
-  async createModel(brandId: string, name: string, modelNumber?: string): Promise<any> {
-    return this.request('/v1/admin/models', {
+  async createCategoryEntries(categoryId: string, text: string): Promise<any> {
+    return this.request(`/v1/admin/categories/${categoryId}/entries`, {
       method: 'POST',
-      body: JSON.stringify({ brandId, name, modelNumber }),
+      body: JSON.stringify({ text }),
     });
   }
 
-  async updateModel(id: string, data: { brandId?: string; name?: string; modelNumber?: string | null }): Promise<any> {
-    return this.request(`/v1/admin/models/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify(data),
-    });
-  }
-
-  async deactivateModel(id: string): Promise<any> {
-    return this.request(`/v1/admin/models/${id}/deactivate`, { method: 'POST' });
-  }
-
-  async reactivateModel(id: string): Promise<any> {
-    return this.request(`/v1/admin/models/${id}/reactivate`, { method: 'POST' });
-  }
-
-  async deleteModel(id: string): Promise<any> {
-    return this.request(`/v1/admin/models/${id}`, { method: 'DELETE' });
-  }
-
-  // Compatibility Groups
-  async getCompatibilityGroups(categoryId?: string): Promise<any[]> {
-    const q = categoryId ? `?categoryId=${encodeURIComponent(categoryId)}` : '';
-    return this.request(`/v1/admin/compatibility/groups${q}`);
-  }
-
-  async updateCompatibilityGroup(
+  async updateCategoryEntry(
     id: string,
-    data: { categoryId?: string; modelIds: string[]; isActive?: boolean }
+    data: { content?: string; isActive?: boolean; displayOrder?: number }
   ): Promise<any> {
-    return this.request(`/v1/admin/compatibility/groups/${id}`, {
+    return this.request(`/v1/admin/entries/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(data),
     });
   }
 
-  async deleteCompatibilityGroup(id: string): Promise<any> {
-    return this.request(`/v1/admin/compatibility/groups/${id}`, { method: 'DELETE' });
+  async deactivateCategoryEntry(id: string): Promise<any> {
+    return this.request(`/v1/admin/entries/${id}/deactivate`, { method: 'POST' });
   }
 
-  // Bulk Compatibility
-  async parsePreview(categoryId: string, text: string): Promise<ParsePreviewResponse> {
-    return this.request<ParsePreviewResponse>('/v1/admin/compatibility/parse-preview', {
-      method: 'POST',
-      body: JSON.stringify({ categoryId, text }),
-    });
+  async activateCategoryEntry(id: string): Promise<any> {
+    return this.request(`/v1/admin/entries/${id}/activate`, { method: 'POST' });
   }
 
-  async publishCompatibility(payload: PublishCompatibilityRequest): Promise<any> {
-    return this.request('/v1/admin/compatibility/publish', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+  async deleteCategoryEntry(id: string): Promise<any> {
+    return this.request(`/v1/admin/entries/${id}`, { method: 'DELETE' });
   }
 
   // Users
@@ -306,18 +225,6 @@ class AdminApiClient {
 
   async updateReportStatus(id: string, status: string): Promise<any> {
     return this.request(`/v1/admin/reports/${id}/status`, {
-      method: 'PATCH',
-      body: JSON.stringify({ status }),
-    });
-  }
-
-  // Model Requests
-  async getModelRequests(): Promise<any[]> {
-    return this.request('/v1/admin/model-requests');
-  }
-
-  async updateModelRequestStatus(id: string, status: string): Promise<any> {
-    return this.request(`/v1/admin/model-requests/${id}/status`, {
       method: 'PATCH',
       body: JSON.stringify({ status }),
     });
@@ -379,4 +286,3 @@ class AdminApiClient {
 }
 
 export const adminApi = new AdminApiClient();
-

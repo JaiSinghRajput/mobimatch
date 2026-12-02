@@ -1,6 +1,6 @@
-# MobiMatch — Mobile Spare-Parts Compatibility Platform
+# MobiMatch — Category-Centric Spare-Parts Search Platform
 
-MobiMatch is a specialized compatibility platform helping mobile repair technicians, shop owners, and spare-parts dealers find which phone models share spare-part compatibility groups (LCD displays, flex cables, batteries, etc.). Official compatibility data is maintained centrally by administrators.
+MobiMatch is a lightweight, category-centric text search platform helping mobile repair technicians, shop owners, and spare-parts dealers look up spare-part compatibility entries organized by category (Battery, Display, Charging Flex, etc.). Categories and plain-text entries are maintained centrally by administrators.
 
 ---
 
@@ -11,11 +11,11 @@ This monorepo contains three independently buildable deployables and shared cont
 ```text
 /
 ├── backend/             # Fastify modular monolith API, PostgreSQL (Drizzle ORM), Redis, Migrations
-├── mobimatch/           # Android User App for search, browsing, and compatibility queries
-├── mobimatch-admin/     # Standalone Android Administrator App for catalog, bulk parser & allowlist
+├── mobimatch/           # Android User App for category browsing, scoped entry search, and ads
+├── mobimatch-admin/     # Standalone Android Administrator App for categories, entries, users, ads & allowlist
 ├── packages/
-│   └── api-contracts/   # Shared TypeScript types, Zod schemas, and compatibility parser engine
-├── docs/                # Comprehensive technical and policy documentation
+│   └── api-contracts/   # Shared TypeScript types, Zod schemas, and plain-text line helpers
+├── docs/                # Product & architecture documentation
 ├── docker-compose.yml   # Production container composition
 └── .env.example         # Environment template
 ```

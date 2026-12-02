@@ -1,36 +1,30 @@
-import { getPool, getDb, runMigrations, closeDb } from '../src/db';
+import { getPool, runMigrations, closeDb } from '../src/db';
 import { buildServer } from '../src/server';
 import { FastifyInstance } from 'fastify';
 
 export async function setupTestEnvironment(): Promise<{
   server: FastifyInstance;
 }> {
-  // Run schema migrations against real PostgreSQL
   await runMigrations();
 
   const pool = getPool();
   const client = await pool.connect();
 
   try {
-    // Truncate tables for a clean test state
+    // Truncate category-centric & auth tables (never truncates ad_settings/custom_banners)
     await client.query(`
-      TRUNCATE TABLE 
-        compatibility_group_members,
-        compatibility_groups,
+      TRUNCATE TABLE
         issue_reports,
-        model_requests,
-        mobile_models,
-        brands,
-        spare_part_categories,
+        category_entries,
+        categories,
         sessions,
         users,
         admin_allowlist
       CASCADE;
     `);
 
-    // Seed initial admin
     await client.query(`
-      INSERT INTO admin_allowlist (email_normalized) 
+      INSERT INTO admin_allowlist (email_normalized)
       VALUES ('admin@mobimatch.local')
       ON CONFLICT DO NOTHING;
     `);

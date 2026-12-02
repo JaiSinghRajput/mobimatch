@@ -1,46 +1,30 @@
-# Architecture Decision Record (ADR) Summary
+# Architecture Decisions — MobiMatch v2
 
-These are the working decisions for the coding agent. Items marked OPEN require owner confirmation before release.
+## Accepted decisions
 
-| ID | Decision | Status |
-|---|---|---|
-| D-001 | Three project parts: one combined backend, `mobimatch-admin`, `mobimatch` | Confirmed |
-| D-002 | One shared API and PostgreSQL database | Confirmed |
-| D-003 | PostgreSQL is source of truth; Redis is backend cache only | Confirmed |
-| D-004 | Online-only; no client offline compatibility cache | Confirmed |
-| D-005 | Android phones, minimum Android 10 / API 29 | Confirmed |
-| D-006 | New Google Play submissions target API 36 or current required API | Policy-driven |
-| D-007 | User auth through Google; phone number not OTP-verified | Confirmed |
-| D-008 | Multiple simultaneous devices and logout-all-devices | Confirmed |
-| D-009 | Admin access through verified Google identity allowlist | Confirmed |
-| D-010 | Multiple equal-permission admins; removal revokes admin access immediately | Confirmed |
-| D-011 | Brand/model/category deactivation is soft; relationships preserved | Confirmed |
-| D-012 | Search supports brand/model/model number, partial match and typo tolerance | Confirmed |
-| D-013 | Brands, models, categories displayed alphabetically | Confirmed |
-| D-014 | Model number optional and may duplicate across models | Confirmed |
-| D-015 | Compatibility group uses `=` separators, one group per input line | Confirmed |
-| D-016 | Parser preview and admin confirmation before publish | Confirmed |
-| D-017 | Conflict is explicit merge or cancel; never silently merge | Confirmed |
-| D-018 | User can submit compatibility issue and missing-model request | Confirmed |
-| D-019 | User can delete account; external web deletion resource also required by Play policy | Confirmed + policy requirement |
-| D-020 | User App public Play distribution planned; client owns Play account decision | Open operational detail |
-| D-021 | Admin app initially requested as private APK | Confirmed earlier, but conflicts with no-install-warning goal |
-| D-022 | Avoid sideload warning: use Play-managed distribution for Admin App if warning-free install is required | Recommended change; client decision required |
-| D-023 | Ads, detailed analytics, announcements, WhatsApp support are Phase 2 | Confirmed |
-| D-024 | No share button; Copy List only | Confirmed |
-| D-025 | Result screen Report Issue action | OPEN; no answer received |
-| D-026 | Basic restore of last compatibility publish | Feasibility gate: Atomic transactional rollback implemented; snapshot history deferred to Phase 2 |
-| D-027 | Stack: React Native/Expo SDK 58 + Node/TypeScript/Fastify + PostgreSQL 18 (Drizzle) + Redis | Confirmed & Implemented |
-| D-028 | ₹8,000 development fee; keep MVP narrow | Confirmed |
-| D-029 | Dev/Test Mock Auth: mock tokens when DEV_MOCK_AUTH=true; official Google ID verification in production | Confirmed & Implemented |
-| D-030 | Public Account Deletion web page hosted at /account-deletion for Google Play compliance | Confirmed & Implemented |
-| D-031 | Google OAuth Architecture: Web Client ID audience verification server-side; no client secrets in mobile clients or backend (Play integrity via Android package name + keystore SHA-1) | Confirmed & Implemented |
-| D-032 | Branding & Attribution: User app displays "Mobimatch by jhankar mobile" below search bar and persistent footer "crafted by laughingdev" with clickable URL to https://laughingdev.com | Confirmed & Implemented |
+1. Three project parts: combined backend, `mobimatch-admin`, and `mobimatch`.
+2. Category is the sole content grouping users browse.
+3. A category contains independent opaque text entries.
+4. Entry text is displayed exactly as saved.
+5. Search on Home is category-name-only.
+6. Search inside a category is scoped to that category's entry text.
+7. A match returns the full original entry.
+8. Each entry belongs to exactly one category.
+9. No model, brand, part taxonomy, compatibility graph, or parser.
+10. Shared backend and PostgreSQL; Redis is optional server-side cache.
+11. Google authentication and server-side admin allowlist.
+12. Android 10+; online-only; English initially; light theme.
+13. Daily database backups, seven-day retention, basic uptime monitoring, subject to hosting configuration.
+14. Core MVP only; advertising, detailed analytics, announcements, and WhatsApp are later phase.
 
-## Important clarification: Android 10 support vs Play target API
+## Superseded decisions
 
-`minSdkVersion=29` means the app can run on Android 10 and newer. It does **not** mean `targetSdkVersion=29`. For new Google Play submissions on 2026-11-12, target API 36 or higher is required. Keep these settings distinct.
+Any previous PRD or code describing brands, mobile models, model numbers, compatibility groups, parser rules, missing-model detection, conflict merging, model-first search, or category-first model selection is superseded by v2.
 
-## Important clarification: no-warning installation
+## Search implementation decision
 
-There is no legitimate way for an app developer to guarantee Android will never show a security check. Play Protect may scan apps, and direct APK sideloading can show an unknown-source warning. Do not suppress or bypass these controls. Choose a Play-managed distribution path if avoiding sideload warnings is important.
+MVP search uses case-insensitive partial matching within the relevant scope. The display value always comes from the original stored text. If the implementation uses normalized text for matching, normalized text must never replace the original display value. Advanced fuzzy/typo-tolerant ranking is deferred unless it can be delivered with negligible additional complexity.
+
+## Data reset authorization
+
+The owner explicitly states that no application data exists and authorizes resetting the existing MobiMatch application database to adopt this new schema. This authorization applies only to MobiMatch-owned application tables/schema in the intended development database. It does not authorize deleting VPS files, unrelated databases, database roles, backups, or other applications' data.

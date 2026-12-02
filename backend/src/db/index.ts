@@ -8,7 +8,6 @@ import * as schema from './schema';
 let pool: Pool | null = null;
 let dbInstance: NodePgDatabase<typeof schema> | null = null;
 
-// Embedded Fallback DDL Schema to guarantee migration success even if .sql file is stripped during build
 const FALLBACK_SCHEMA_SQL = `
 DO $$
 BEGIN
@@ -60,77 +59,39 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE INDEX IF NOT EXISTS sessions_user_id_idx ON sessions(user_id);
 CREATE UNIQUE INDEX IF NOT EXISTS sessions_refresh_token_hash_idx ON sessions(refresh_token_hash);
 
--- 4. Brands
-CREATE TABLE IF NOT EXISTS brands (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    name TEXT NOT NULL,
-    normalized_name TEXT NOT NULL,
-    is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    deactivated_at TIMESTAMPTZ
-);
-CREATE UNIQUE INDEX IF NOT EXISTS brands_normalized_name_idx ON brands(normalized_name);
-
--- 5. Mobile Models
-CREATE TABLE IF NOT EXISTS mobile_models (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    brand_id UUID NOT NULL REFERENCES brands(id) ON DELETE RESTRICT,
-    name TEXT NOT NULL,
-    normalized_name TEXT NOT NULL,
-    model_number TEXT,
-    is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    deactivated_at TIMESTAMPTZ
-);
-CREATE INDEX IF NOT EXISTS mobile_models_brand_id_idx ON mobile_models(brand_id);
-CREATE UNIQUE INDEX IF NOT EXISTS mobile_models_brand_norm_idx ON mobile_models(brand_id, normalized_name);
-CREATE INDEX IF NOT EXISTS mobile_models_number_idx ON mobile_models(model_number);
-
--- 6. Spare Part Categories
-CREATE TABLE IF NOT EXISTS spare_part_categories (
+-- 4. Categories
+CREATE TABLE IF NOT EXISTS categories (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name TEXT NOT NULL,
     normalized_name TEXT UNIQUE NOT NULL,
+    description TEXT,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     deactivated_at TIMESTAMPTZ
 );
-CREATE UNIQUE INDEX IF NOT EXISTS spare_part_categories_norm_idx ON spare_part_categories(normalized_name);
+CREATE UNIQUE INDEX IF NOT EXISTS categories_normalized_name_idx ON categories(normalized_name);
+CREATE INDEX IF NOT EXISTS categories_is_active_idx ON categories(is_active);
 
--- 7. Compatibility Groups
-CREATE TABLE IF NOT EXISTS compatibility_groups (
+-- 5. Category Entries
+CREATE TABLE IF NOT EXISTS category_entries (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    category_id UUID NOT NULL REFERENCES spare_part_categories(id) ON DELETE RESTRICT,
+    category_id UUID NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+    content TEXT NOT NULL,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    created_by_admin_id UUID REFERENCES users(id) ON DELETE SET NULL,
-    updated_by_admin_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    display_order INTEGER NOT NULL DEFAULT 0,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    deactivated_at TIMESTAMPTZ
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS compatibility_groups_category_id_idx ON compatibility_groups(category_id);
+CREATE INDEX IF NOT EXISTS category_entries_cat_active_order_idx ON category_entries(category_id, is_active, display_order);
 
--- 8. Compatibility Group Members
-CREATE TABLE IF NOT EXISTS compatibility_group_members (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    group_id UUID NOT NULL REFERENCES compatibility_groups(id) ON DELETE CASCADE,
-    model_id UUID NOT NULL REFERENCES mobile_models(id) ON DELETE RESTRICT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-CREATE UNIQUE INDEX IF NOT EXISTS group_members_group_model_unique_idx ON compatibility_group_members(group_id, model_id);
-CREATE INDEX IF NOT EXISTS group_members_model_id_idx ON compatibility_group_members(model_id);
-
--- 9. Issue Reports
+-- 6. Issue Reports
 CREATE TABLE IF NOT EXISTS issue_reports (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID REFERENCES users(id) ON DELETE SET NULL,
     type TEXT NOT NULL,
-    category_id UUID REFERENCES spare_part_categories(id) ON DELETE SET NULL,
-    model_id UUID REFERENCES mobile_models(id) ON DELETE SET NULL,
-    group_id UUID REFERENCES compatibility_groups(id) ON DELETE SET NULL,
+    category_id UUID REFERENCES categories(id) ON DELETE SET NULL,
+    entry_id UUID REFERENCES category_entries(id) ON DELETE SET NULL,
     description TEXT,
     status TEXT NOT NULL DEFAULT 'open',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -138,58 +99,21 @@ CREATE TABLE IF NOT EXISTS issue_reports (
 );
 CREATE INDEX IF NOT EXISTS issue_reports_user_id_idx ON issue_reports(user_id);
 CREATE INDEX IF NOT EXISTS issue_reports_status_idx ON issue_reports(status);
-
--- 10. Model Requests
-CREATE TABLE IF NOT EXISTS model_requests (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id UUID REFERENCES users(id) ON DELETE SET NULL,
-    brand_name_submitted TEXT NOT NULL,
-    model_name_submitted TEXT NOT NULL,
-    model_number_submitted TEXT,
-    notes TEXT,
-    status TEXT NOT NULL DEFAULT 'pending',
-    reviewed_by_admin_id UUID REFERENCES users(id) ON DELETE SET NULL,
-    reviewed_at TIMESTAMPTZ,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-CREATE INDEX IF NOT EXISTS model_requests_user_id_idx ON model_requests(user_id);
-CREATE INDEX IF NOT EXISTS model_requests_status_idx ON model_requests(status);
 `;
 
 export function getPool(): Pool {
   if (!pool) {
-    // Cloud database providers (Render, Supabase, Neon, Railway) require SSL
-    const isExplicitlyDisabled =
-      process.env.DATABASE_SSL === 'false' ||
-      config.databaseUrl.includes('sslmode=disable');
-
-    const isLocal =
+    const isProd = config.nodeEnv === 'production';
+    const isLocalHost =
       config.databaseUrl.includes('localhost') ||
       config.databaseUrl.includes('127.0.0.1');
 
-    const isSslRequired =
-      !isExplicitlyDisabled &&
-      !isLocal &&
-      (process.env.NODE_ENV === 'production' ||
-        process.env.DATABASE_SSL === 'true' ||
-        config.databaseUrl.includes('sslmode=require') ||
-        config.databaseUrl.includes('ssl=true') ||
-        config.databaseUrl.includes('render.com') ||
-        config.databaseUrl.includes('dpg-') ||
-        config.databaseUrl.includes('neon.tech') ||
-        config.databaseUrl.includes('supabase.co'));
-
     pool = new Pool({
       connectionString: config.databaseUrl,
-      ssl: isSslRequired ? { rejectUnauthorized: false } : undefined,
       max: 20,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 10000,
-    });
-
-    pool.on('error', (err) => {
-      console.error('Unexpected error on idle PostgreSQL client:', err);
+      ssl: isProd && !isLocalHost ? { rejectUnauthorized: false } : undefined,
     });
   }
   return pool;
@@ -202,152 +126,77 @@ export function getDb(): NodePgDatabase<typeof schema> {
   return dbInstance;
 }
 
-/**
- * Allows test suites to inject an in-memory or mock DB instance
- */
-export function setDbInstance(customDb: NodePgDatabase<typeof schema>, customPool?: Pool) {
-  dbInstance = customDb;
-  if (customPool) {
-    pool = customPool;
-  }
-}
-
-/**
- * Finds migration SQL from filesystem or falls back to embedded SQL
- */
-function getMigrationSql(): string {
-  const candidatePaths = [
-    path.resolve(__dirname, '../../migrations/0001_initial_schema.sql'),
-    path.resolve(__dirname, '../migrations/0001_initial_schema.sql'),
-    path.resolve(__dirname, './migrations/0001_initial_schema.sql'),
-    path.resolve(process.cwd(), 'migrations/0001_initial_schema.sql'),
-    path.resolve(process.cwd(), 'backend/migrations/0001_initial_schema.sql'),
-    path.resolve(process.cwd(), 'dist/migrations/0001_initial_schema.sql'),
-  ];
-
-  for (const p of candidatePaths) {
-    try {
-      if (fs.existsSync(p)) {
-        return fs.readFileSync(p, 'utf8');
-      }
-    } catch {
-      // Continue to next candidate
-    }
-  }
-
-  // Use embedded SQL fallback if no file is found
-  return FALLBACK_SCHEMA_SQL;
-}
-
-/**
- * Runs SQL migrations with automatic retry and bootstraps initial admin allowlist entry
- */
-export async function runMigrations(): Promise<void> {
-  const currentPool = getPool();
-  let client: PoolClient | null = null;
-
-  // Retry connection up to 5 times (helps with cold-starts on Render / cloud DBs)
-  const maxAttempts = 5;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      client = await currentPool.connect();
-      break;
-    } catch (err: any) {
-      if (attempt === maxAttempts) {
-        console.error(`Failed to connect to database after ${maxAttempts} attempts:`, err.message);
-        throw err;
-      }
-      const delayMs = attempt * 1500;
-      console.warn(`Database connection attempt ${attempt}/${maxAttempts} failed (${err.message}). Retrying in ${delayMs / 1000}s...`);
-      await new Promise((resolve) => setTimeout(resolve, delayMs));
-    }
-  }
-
-  if (!client) {
-    throw new Error('Could not obtain PostgreSQL client');
-  }
-
+export async function withTransaction<T>(
+  callback: (client: PoolClient) => Promise<T>
+): Promise<T> {
+  const client = await getPool().connect();
   try {
-    const sqlContent = getMigrationSql();
-    await client.query(sqlContent);
-    console.log('Database migration 0001_initial_schema executed successfully.');
+    await client.query('BEGIN');
+    const result = await callback(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
 
-    // 1. Conflict Resolution & Auto-Deduplication: Brands
-    // Merge any duplicate brands created before unique constraint was enforced
+export async function runMigrations(): Promise<void> {
+  const client = await getPool().connect();
+  try {
+    // 1. Cleanly remove obsolete model-centric tables (never touches users, sessions, allowlist, or ads tables)
     await client.query(`
-      DO $$
-      DECLARE
-          r RECORD;
-          primary_id UUID;
-          dup_id UUID;
-      BEGIN
-          FOR r IN (
-              SELECT normalized_name, COUNT(*) 
-              FROM brands 
-              GROUP BY normalized_name 
-              HAVING COUNT(*) > 1
-          ) LOOP
-              SELECT id INTO primary_id 
-              FROM brands 
-              WHERE normalized_name = r.normalized_name 
-              ORDER BY is_active DESC, created_at ASC 
-              LIMIT 1;
+      DROP TABLE IF EXISTS compatibility_group_members CASCADE;
+      DROP TABLE IF EXISTS compatibility_groups CASCADE;
+      DROP TABLE IF EXISTS model_requests CASCADE;
+      DROP TABLE IF EXISTS mobile_models CASCADE;
+      DROP TABLE IF EXISTS brands CASCADE;
+      DROP TABLE IF EXISTS spare_part_categories CASCADE;
+    `);
 
-              FOR dup_id IN (
-                  SELECT id 
-                  FROM brands 
-                  WHERE normalized_name = r.normalized_name AND id != primary_id
-              ) LOOP
-                  UPDATE mobile_models SET brand_id = primary_id WHERE brand_id = dup_id;
-                  DELETE FROM brands WHERE id = dup_id;
-              END LOOP;
-          END LOOP;
+    // 2. Apply Category-Centric Schema
+    const possiblePaths = [
+      path.resolve(__dirname, '../../migrations/0001_initial_schema.sql'),
+      path.resolve(__dirname, '../../../migrations/0001_initial_schema.sql'),
+      path.resolve(process.cwd(), 'migrations/0001_initial_schema.sql'),
+    ];
+
+    let sqlContent: string | null = null;
+    for (const p of possiblePaths) {
+      if (fs.existsSync(p)) {
+        sqlContent = fs.readFileSync(p, 'utf8');
+        break;
+      }
+    }
+
+    await client.query(sqlContent || FALLBACK_SCHEMA_SQL);
+
+    // 3. Migrate issue_reports columns if upgrading from legacy model-centric schema
+    await client.query(`
+      ALTER TABLE issue_reports DROP COLUMN IF EXISTS model_id;
+      ALTER TABLE issue_reports DROP COLUMN IF EXISTS group_id;
+      ALTER TABLE issue_reports DROP CONSTRAINT IF EXISTS issue_reports_category_id_fkey;
+      ALTER TABLE issue_reports ADD COLUMN IF NOT EXISTS entry_id UUID REFERENCES category_entries(id) ON DELETE SET NULL;
+      DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM information_schema.table_constraints
+          WHERE constraint_name = 'issue_reports_category_id_categories_fkey'
+        ) THEN
+          UPDATE issue_reports SET category_id = NULL
+          WHERE category_id IS NOT NULL AND category_id NOT IN (SELECT id FROM categories);
+          ALTER TABLE issue_reports
+            ADD CONSTRAINT issue_reports_category_id_categories_fkey
+            FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL;
+        END IF;
       END $$;
     `);
 
-    // Ensure Unique Index on brands(normalized_name)
-    await client.query(`
-      CREATE UNIQUE INDEX IF NOT EXISTS brands_normalized_name_idx ON brands(normalized_name);
-    `);
+    console.log('Database migration (category-centric v2.0) executed successfully.');
 
-    // 2. Conflict Resolution & Auto-Deduplication: Mobile Models per brand
-    await client.query(`
-      DO $$
-      DECLARE
-          r RECORD;
-          primary_id UUID;
-          dup_id UUID;
-      BEGIN
-          FOR r IN (
-              SELECT brand_id, normalized_name, COUNT(*) 
-              FROM mobile_models 
-              GROUP BY brand_id, normalized_name 
-              HAVING COUNT(*) > 1
-          ) LOOP
-              SELECT id INTO primary_id 
-              FROM mobile_models 
-              WHERE brand_id = r.brand_id AND normalized_name = r.normalized_name 
-              ORDER BY is_active DESC, created_at ASC 
-              LIMIT 1;
-
-              FOR dup_id IN (
-                  SELECT id 
-                  FROM mobile_models 
-                  WHERE brand_id = r.brand_id AND normalized_name = r.normalized_name AND id != primary_id
-              ) LOOP
-                  UPDATE compatibility_group_members SET model_id = primary_id WHERE model_id = dup_id;
-                  DELETE FROM mobile_models WHERE id = dup_id;
-              END LOOP;
-          END LOOP;
-      END $$;
-    `);
-
-    // Ensure Unique Index on mobile_models(brand_id, normalized_name)
-    await client.query(`
-      CREATE UNIQUE INDEX IF NOT EXISTS mobile_models_brand_norm_idx ON mobile_models(brand_id, normalized_name);
-    `);
-
-    // Seed INITIAL_ADMIN_EMAIL if configured and not present
+    // 4. Seed INITIAL_ADMIN_EMAIL if configured and not present
     if (config.initialAdminEmail) {
       const normalizedEmail = config.initialAdminEmail.trim().toLowerCase();
       const existing = await client.query(
@@ -364,7 +213,7 @@ export async function runMigrations(): Promise<void> {
       }
     }
 
-    // 3. Ad Settings & Custom Banners Tables
+    // 5. Ad Settings & Custom Banners Tables (Preserved untouched)
     await client.query(`
       CREATE TABLE IF NOT EXISTS ad_settings (
           id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -396,7 +245,6 @@ export async function runMigrations(): Promise<void> {
       );
     `);
 
-    // Ensure initial ad_settings row exists
     const adSettingsCheck = await client.query('SELECT id FROM ad_settings LIMIT 1');
     if (adSettingsCheck.rowCount === 0) {
       await client.query(`

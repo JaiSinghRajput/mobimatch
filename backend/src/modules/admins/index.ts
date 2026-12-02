@@ -3,41 +3,25 @@ import { eq, desc, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { config } from '../../config';
 import { getDb } from '../../db';
+import { users, adminAllowlist, issueReports, categories, categoryEntries } from '../../db/schema';
 import {
-  users,
-  adminAllowlist,
-  issueReports,
-  modelRequests,
-} from '../../db/schema';
-import {
-  getAllBrandsAdmin,
-  createBrand,
-  updateBrand,
-  setBrandActiveStatus,
   getAllCategoriesAdmin,
   createCategory,
   updateCategory,
   setCategoryActiveStatus,
-  getAllModelsAdmin,
-  createModel,
-  updateModel,
-  setModelActiveStatus,
-  deleteBrand,
-  deleteCategory,
-  deleteModel,
-  autoDeduplicateBrands,
-  autoDeduplicateCategories,
+  getEntriesByCategoryAdmin,
+  createEntriesAdmin,
+  updateEntryAdmin,
+  setEntryActiveStatus,
+  deleteEntryAdmin,
 } from '../catalog/service';
 import {
-  generateParsePreview,
-  publishCompatibilityTransaction,
-  getAllCompatibilityGroupsAdmin,
-  updateCompatibilityGroup,
-  deleteCompatibilityGroup,
-} from '../compatibility/service';
-import {
-  PublishCompatibilityRequestSchema,
   AddAdminAllowlistRequestSchema,
+  CreateCategoryRequestSchema,
+  UpdateCategoryRequestSchema,
+  CreateCategoryEntriesRequestSchema,
+  UpdateCategoryEntryRequestSchema,
+  UpdateIssueReportStatusRequestSchema,
 } from '@mobimatch/api-contracts';
 
 export const adminRoutes: FastifyPluginAsync = async (server: FastifyInstance) => {
@@ -58,7 +42,6 @@ export const adminRoutes: FastifyPluginAsync = async (server: FastifyInstance) =
     const db = getDb();
     const normalizedEmail = req.user.email.toLowerCase().trim();
 
-    // Live query against admin_allowlist table
     const allowlistEntry = await db
       .select({ id: adminAllowlist.id })
       .from(adminAllowlist)
@@ -77,115 +60,27 @@ export const adminRoutes: FastifyPluginAsync = async (server: FastifyInstance) =
   });
 
   // ==========================================
-  // Brand Management
-  // ==========================================
-  server.get('/v1/admin/brands', async (req, reply) => {
-    const list = await getAllBrandsAdmin();
-    return reply.status(200).send(list);
-  });
-
-  server.post<{ Body: { name: string } }>('/v1/admin/brands', async (req, reply) => {
-    if (!req.body?.name?.trim()) {
-      return reply.status(400).send({
-        error: { code: 'INVALID_NAME', message: 'Brand name is required', requestId: req.id },
-      });
-    }
-    try {
-      const brand = await createBrand(req.body.name);
-      return reply.status(201).send(brand);
-    } catch (err: any) {
-      if (err.statusCode === 409 || err.code === 'BRAND_ALREADY_EXISTS') {
-        return reply.status(409).send({
-          error: {
-            code: 'BRAND_ALREADY_EXISTS',
-            message: err.message,
-            existingBrand: err.existingBrand,
-            requestId: req.id,
-          },
-        });
-      }
-      throw err;
-    }
-  });
-
-  server.patch<{ Params: { id: string }; Body: { name: string } }>(
-    '/v1/admin/brands/:id',
-    async (req, reply) => {
-      if (!req.body?.name?.trim()) {
-        return reply.status(400).send({
-          error: { code: 'INVALID_NAME', message: 'Brand name is required', requestId: req.id },
-        });
-      }
-      try {
-        const updated = await updateBrand(req.params.id, req.body.name);
-        return reply.status(200).send(updated);
-      } catch (err: any) {
-        if (err.statusCode === 409 || err.code === 'BRAND_ALREADY_EXISTS') {
-          return reply.status(409).send({
-            error: {
-              code: 'BRAND_ALREADY_EXISTS',
-              message: err.message,
-              requestId: req.id,
-            },
-          });
-        }
-        throw err;
-      }
-    }
-  );
-
-  server.post<{ Params: { id: string } }>(
-    '/v1/admin/brands/:id/deactivate',
-    async (req, reply) => {
-      const updated = await setBrandActiveStatus(req.params.id, false);
-      return reply.status(200).send(updated);
-    }
-  );
-
-  server.post<{ Params: { id: string } }>(
-    '/v1/admin/brands/:id/reactivate',
-    async (req, reply) => {
-      const updated = await setBrandActiveStatus(req.params.id, true);
-      return reply.status(200).send(updated);
-    }
-  );
-
-  // Auto-deduplicate duplicate brands and merge their models
-  server.post('/v1/admin/brands/deduplicate', async (req, reply) => {
-    const result = await autoDeduplicateBrands();
-    return reply.status(200).send(result);
-  });
-
-  server.delete<{ Params: { id: string } }>('/v1/admin/brands/:id', async (req, reply) => {
-    try {
-      const result = await deleteBrand(req.params.id);
-      return reply.status(200).send(result);
-    } catch (err: any) {
-      if (err.statusCode === 409 || err.code === 'BRAND_IN_USE') {
-        return reply.status(409).send({
-          error: { code: 'BRAND_IN_USE', message: err.message, requestId: req.id },
-        });
-      }
-      throw err;
-    }
-  });
-
-  // ==========================================
   // Category Management
   // ==========================================
-  server.get('/v1/admin/categories', async (req, reply) => {
+  server.get('/v1/admin/categories', async (_req, reply) => {
     const list = await getAllCategoriesAdmin();
     return reply.status(200).send(list);
   });
 
-  server.post<{ Body: { name: string } }>('/v1/admin/categories', async (req, reply) => {
-    if (!req.body?.name?.trim()) {
+  server.post('/v1/admin/categories', async (req, reply) => {
+    const parseResult = CreateCategoryRequestSchema.safeParse(req.body);
+    if (!parseResult.success) {
       return reply.status(400).send({
-        error: { code: 'INVALID_NAME', message: 'Category name is required', requestId: req.id },
+        error: {
+          code: 'INVALID_CATEGORY',
+          message: parseResult.error.errors.map((e) => e.message).join(', '),
+          requestId: req.id,
+        },
       });
     }
+
     try {
-      const category = await createCategory(req.body.name);
+      const category = await createCategory(parseResult.data.name, parseResult.data.description);
       return reply.status(201).send(category);
     } catch (err: any) {
       if (err.statusCode === 409 || err.code === 'CATEGORY_ALREADY_EXISTS') {
@@ -202,36 +97,44 @@ export const adminRoutes: FastifyPluginAsync = async (server: FastifyInstance) =
     }
   });
 
-  server.patch<{ Params: { id: string }; Body: { name: string } }>(
-    '/v1/admin/categories/:id',
-    async (req, reply) => {
-      if (!req.body?.name?.trim()) {
-        return reply.status(400).send({
-          error: { code: 'INVALID_NAME', message: 'Category name is required', requestId: req.id },
-        });
-      }
-      try {
-        const updated = await updateCategory(req.params.id, req.body.name);
-        return reply.status(200).send(updated);
-      } catch (err: any) {
-        if (err.statusCode === 409 || err.code === 'CATEGORY_ALREADY_EXISTS') {
-          return reply.status(409).send({
-            error: {
-              code: 'CATEGORY_ALREADY_EXISTS',
-              message: err.message,
-              requestId: req.id,
-            },
-          });
-        }
-        throw err;
-      }
+  server.patch<{ Params: { id: string } }>('/v1/admin/categories/:id', async (req, reply) => {
+    const parseResult = UpdateCategoryRequestSchema.safeParse(req.body);
+    if (!parseResult.success) {
+      return reply.status(400).send({
+        error: {
+          code: 'INVALID_CATEGORY',
+          message: parseResult.error.errors.map((e) => e.message).join(', '),
+          requestId: req.id,
+        },
+      });
     }
-  );
+
+    try {
+      const updated = await updateCategory(req.params.id, parseResult.data);
+      return reply.status(200).send(updated);
+    } catch (err: any) {
+      return reply.status(err.statusCode || 400).send({
+        error: {
+          code: err.code || 'CATEGORY_UPDATE_FAILED',
+          message: err.message,
+          requestId: req.id,
+        },
+      });
+    }
+  });
 
   server.post<{ Params: { id: string } }>(
     '/v1/admin/categories/:id/deactivate',
     async (req, reply) => {
       const updated = await setCategoryActiveStatus(req.params.id, false);
+      return reply.status(200).send(updated);
+    }
+  );
+
+  server.post<{ Params: { id: string } }>(
+    '/v1/admin/categories/:id/activate',
+    async (req, reply) => {
+      const updated = await setCategoryActiveStatus(req.params.id, true);
       return reply.status(200).send(updated);
     }
   );
@@ -244,132 +147,39 @@ export const adminRoutes: FastifyPluginAsync = async (server: FastifyInstance) =
     }
   );
 
-  // Auto-deduplicate duplicate categories
-  server.post('/v1/admin/categories/deduplicate', async (req, reply) => {
-    const result = await autoDeduplicateCategories();
-    return reply.status(200).send(result);
-  });
-
-  server.delete<{ Params: { id: string } }>('/v1/admin/categories/:id', async (req, reply) => {
-    try {
-      const result = await deleteCategory(req.params.id);
-      return reply.status(200).send(result);
-    } catch (err: any) {
-      if (err.statusCode === 409 || err.code === 'CATEGORY_IN_USE') {
-        return reply.status(409).send({
-          error: { code: 'CATEGORY_IN_USE', message: err.message, requestId: req.id },
-        });
-      }
-      throw err;
-    }
-  });
-
   // ==========================================
-  // Model Management
+  // Category Entry Management (Plain-Text)
   // ==========================================
-  server.get('/v1/admin/models', async (req, reply) => {
-    const list = await getAllModelsAdmin();
-    return reply.status(200).send(list);
-  });
-
-  server.post<{
-    Body: { brandId: string; name: string; modelNumber?: string | null };
-  }>('/v1/admin/models', async (req, reply) => {
-    const { brandId, name, modelNumber } = req.body || {};
-    if (!brandId || !name?.trim()) {
-      return reply.status(400).send({
-        error: {
-          code: 'INVALID_MODEL_DATA',
-          message: 'Both brandId and model name are required',
-          requestId: req.id,
-        },
-      });
-    }
-    try {
-      const model = await createModel(brandId, name, modelNumber);
-      return reply.status(201).send(model);
-    } catch (err: any) {
-      if (err.statusCode === 409 || err.code === 'MODEL_ALREADY_EXISTS') {
-        return reply.status(409).send({
-          error: {
-            code: 'MODEL_ALREADY_EXISTS',
-            message: err.message,
-            existingModel: err.existingModel,
-            requestId: req.id,
-          },
-        });
-      }
-      throw err;
-    }
-  });
-
-  server.patch<{
-    Params: { id: string };
-    Body: { brandId?: string; name?: string; modelNumber?: string | null };
-  }>('/v1/admin/models/:id', async (req, reply) => {
-    try {
-      const updated = await updateModel(req.params.id, req.body);
-      return reply.status(200).send(updated);
-    } catch (err: any) {
-      if (err.statusCode === 409 || err.code === 'MODEL_ALREADY_EXISTS') {
-        return reply.status(409).send({
-          error: {
-            code: 'MODEL_ALREADY_EXISTS',
-            message: err.message,
-            requestId: req.id,
-          },
-        });
-      }
-      throw err;
-    }
-  });
-
-  server.post<{ Params: { id: string } }>(
-    '/v1/admin/models/:id/deactivate',
+  server.get<{ Params: { id: string } }>(
+    '/v1/admin/categories/:id/entries',
     async (req, reply) => {
-      const updated = await setModelActiveStatus(req.params.id, false);
-      return reply.status(200).send(updated);
+      const entries = await getEntriesByCategoryAdmin(req.params.id);
+      return reply.status(200).send(entries);
     }
   );
 
   server.post<{ Params: { id: string } }>(
-    '/v1/admin/models/:id/reactivate',
+    '/v1/admin/categories/:id/entries',
     async (req, reply) => {
-      const updated = await setModelActiveStatus(req.params.id, true);
-      return reply.status(200).send(updated);
-    }
-  );
-
-  server.delete<{ Params: { id: string } }>('/v1/admin/models/:id', async (req, reply) => {
-    const result = await deleteModel(req.params.id);
-    return reply.status(200).send(result);
-  });
-
-  // ==========================================
-  // Bulk Compatibility Engine
-  // ==========================================
-  server.post<{ Body: { categoryId: string; text: string } }>(
-    '/v1/admin/compatibility/parse-preview',
-    async (req, reply) => {
-      const { categoryId, text } = req.body || {};
-      if (!categoryId || !text) {
+      const parseResult = CreateCategoryEntriesRequestSchema.safeParse(req.body);
+      if (!parseResult.success) {
         return reply.status(400).send({
           error: {
-            code: 'INVALID_INPUT',
-            message: 'Both categoryId and text input are required',
+            code: 'INVALID_ENTRY_DATA',
+            message: parseResult.error.errors.map((e) => e.message).join(', '),
             requestId: req.id,
           },
         });
       }
 
       try {
-        const preview = await generateParsePreview(categoryId, text);
-        return reply.status(200).send(preview);
-      } catch (err) {
-        return reply.status(400).send({
+        const result = await createEntriesAdmin(req.params.id, parseResult.data.text);
+        return reply.status(201).send(result);
+      } catch (err: any) {
+        return reply.status(err.statusCode || 400).send({
           error: {
-            code: 'PREVIEW_ERROR',
-            message: (err as Error).message,
+            code: err.code || 'CREATE_ENTRIES_FAILED',
+            message: err.message,
             requestId: req.id,
           },
         });
@@ -377,12 +187,12 @@ export const adminRoutes: FastifyPluginAsync = async (server: FastifyInstance) =
     }
   );
 
-  server.post('/v1/admin/compatibility/publish', async (req, reply) => {
-    const parseResult = PublishCompatibilityRequestSchema.safeParse(req.body);
+  server.patch<{ Params: { id: string } }>('/v1/admin/entries/:id', async (req, reply) => {
+    const parseResult = UpdateCategoryEntryRequestSchema.safeParse(req.body);
     if (!parseResult.success) {
       return reply.status(400).send({
         error: {
-          code: 'INVALID_PUBLISH_REQUEST',
+          code: 'INVALID_ENTRY_DATA',
           message: parseResult.error.errors.map((e) => e.message).join(', '),
           requestId: req.id,
         },
@@ -390,64 +200,44 @@ export const adminRoutes: FastifyPluginAsync = async (server: FastifyInstance) =
     }
 
     try {
-      const result = await publishCompatibilityTransaction(
-        req.user.userId,
-        parseResult.data
-      );
-      return reply.status(200).send(result);
-    } catch (err) {
-      return reply.status(400).send({
-        error: {
-          code: 'PUBLISH_FAILED',
-          message: (err as Error).message || 'Failed to publish compatibility group',
-          requestId: req.id,
-        },
-      });
-    }
-  });
-
-  server.get<{ Querystring: { categoryId?: string } }>(
-    '/v1/admin/compatibility/groups',
-    async (req, reply) => {
-      const list = await getAllCompatibilityGroupsAdmin(req.query.categoryId);
-      return reply.status(200).send(list);
-    }
-  );
-
-  server.patch<{
-    Params: { id: string };
-    Body: { categoryId?: string; modelIds: string[]; isActive?: boolean };
-  }>('/v1/admin/compatibility/groups/:id', async (req, reply) => {
-    try {
-      const result = await updateCompatibilityGroup(
-        req.params.id,
-        req.body,
-        req.user.userId
-      );
-      return reply.status(200).send(result);
+      const updated = await updateEntryAdmin(req.params.id, parseResult.data);
+      return reply.status(200).send(updated);
     } catch (err: any) {
       return reply.status(err.statusCode || 400).send({
         error: {
-          code: err.code || 'UPDATE_GROUP_FAILED',
-          message: err.message || 'Failed to update compatibility group',
+          code: err.code || 'UPDATE_ENTRY_FAILED',
+          message: err.message,
           requestId: req.id,
         },
       });
     }
   });
 
-  server.delete<{ Params: { id: string } }>(
-    '/v1/admin/compatibility/groups/:id',
+  server.post<{ Params: { id: string } }>(
+    '/v1/admin/entries/:id/deactivate',
     async (req, reply) => {
-      const result = await deleteCompatibilityGroup(req.params.id);
-      return reply.status(200).send(result);
+      const updated = await setEntryActiveStatus(req.params.id, false);
+      return reply.status(200).send(updated);
     }
   );
+
+  server.post<{ Params: { id: string } }>(
+    '/v1/admin/entries/:id/activate',
+    async (req, reply) => {
+      const updated = await setEntryActiveStatus(req.params.id, true);
+      return reply.status(200).send(updated);
+    }
+  );
+
+  server.delete<{ Params: { id: string } }>('/v1/admin/entries/:id', async (req, reply) => {
+    const result = await deleteEntryAdmin(req.params.id);
+    return reply.status(200).send(result);
+  });
 
   // ==========================================
   // User Management
   // ==========================================
-  server.get('/v1/admin/users', async (req, reply) => {
+  server.get('/v1/admin/users', async (_req, reply) => {
     const db = getDb();
     const userList = await db
       .select({
@@ -515,7 +305,7 @@ export const adminRoutes: FastifyPluginAsync = async (server: FastifyInstance) =
   // ==========================================
   // Issue Reports Management
   // ==========================================
-  server.get('/v1/admin/reports', async (req, reply) => {
+  server.get('/v1/admin/reports', async (_req, reply) => {
     const db = getDb();
     const reports = await db
       .select({
@@ -523,29 +313,32 @@ export const adminRoutes: FastifyPluginAsync = async (server: FastifyInstance) =
         userId: issueReports.userId,
         type: issueReports.type,
         categoryId: issueReports.categoryId,
-        modelId: issueReports.modelId,
-        groupId: issueReports.groupId,
+        categoryName: categories.name,
+        entryId: issueReports.entryId,
+        entryContent: categoryEntries.content,
         description: issueReports.description,
         status: issueReports.status,
         createdAt: issueReports.createdAt,
+        updatedAt: issueReports.updatedAt,
       })
       .from(issueReports)
+      .leftJoin(categories, eq(issueReports.categoryId, categories.id))
+      .leftJoin(categoryEntries, eq(issueReports.entryId, categoryEntries.id))
       .orderBy(desc(issueReports.createdAt))
       .limit(100);
 
     return reply.status(200).send(reports);
   });
 
-  server.patch<{ Params: { id: string }; Body: { status: string } }>(
+  server.patch<{ Params: { id: string } }>(
     '/v1/admin/reports/:id/status',
     async (req, reply) => {
-      const { status } = req.body || {};
-      const validStatuses = ['open', 'reviewing', 'resolved', 'rejected'];
-      if (!validStatuses.includes(status)) {
+      const parseResult = UpdateIssueReportStatusRequestSchema.safeParse(req.body);
+      if (!parseResult.success) {
         return reply.status(400).send({
           error: {
             code: 'INVALID_STATUS',
-            message: `Status must be one of: ${validStatuses.join(', ')}`,
+            message: parseResult.error.errors.map((e) => e.message).join(', '),
             requestId: req.id,
           },
         });
@@ -554,53 +347,8 @@ export const adminRoutes: FastifyPluginAsync = async (server: FastifyInstance) =
       const db = getDb();
       const [updated] = await db
         .update(issueReports)
-        .set({ status, updatedAt: new Date() })
+        .set({ status: parseResult.data.status, updatedAt: new Date() })
         .where(eq(issueReports.id, req.params.id))
-        .returning();
-
-      return reply.status(200).send(updated);
-    }
-  );
-
-  // ==========================================
-  // Model Requests Management
-  // ==========================================
-  server.get('/v1/admin/model-requests', async (req, reply) => {
-    const db = getDb();
-    const requests = await db
-      .select()
-      .from(modelRequests)
-      .orderBy(desc(modelRequests.createdAt))
-      .limit(100);
-
-    return reply.status(200).send(requests);
-  });
-
-  server.patch<{ Params: { id: string }; Body: { status: string } }>(
-    '/v1/admin/model-requests/:id/status',
-    async (req, reply) => {
-      const { status } = req.body || {};
-      const validStatuses = ['pending', 'approved', 'rejected'];
-      if (!validStatuses.includes(status)) {
-        return reply.status(400).send({
-          error: {
-            code: 'INVALID_STATUS',
-            message: `Status must be one of: ${validStatuses.join(', ')}`,
-            requestId: req.id,
-          },
-        });
-      }
-
-      const db = getDb();
-      const [updated] = await db
-        .update(modelRequests)
-        .set({
-          status,
-          reviewedByAdminId: req.user.userId,
-          reviewedAt: new Date(),
-          updatedAt: new Date(),
-        })
-        .where(eq(modelRequests.id, req.params.id))
         .returning();
 
       return reply.status(200).send(updated);
@@ -610,7 +358,7 @@ export const adminRoutes: FastifyPluginAsync = async (server: FastifyInstance) =
   // ==========================================
   // Admin Allowlist Management
   // ==========================================
-  server.get('/v1/admin/admins', async (req, reply) => {
+  server.get('/v1/admin/admins', async (_req, reply) => {
     const db = getDb();
     const list = await db
       .select({
@@ -620,7 +368,7 @@ export const adminRoutes: FastifyPluginAsync = async (server: FastifyInstance) =
         createdAt: adminAllowlist.createdAt,
       })
       .from(adminAllowlist)
-      .orderBy(adminAllowlist.emailNormalized);
+      .orderBy(desc(adminAllowlist.createdAt));
 
     return reply.status(200).send(list);
   });
@@ -631,26 +379,25 @@ export const adminRoutes: FastifyPluginAsync = async (server: FastifyInstance) =
       return reply.status(400).send({
         error: {
           code: 'INVALID_EMAIL',
-          message: 'Valid email address is required',
+          message: parseResult.error.errors.map((e) => e.message).join(', '),
           requestId: req.id,
         },
       });
     }
 
-    const normalized = parseResult.data.email.toLowerCase().trim();
+    const emailNormalized = parseResult.data.email.trim().toLowerCase();
     const db = getDb();
 
-    // Check duplicate
     const existing = await db
-      .select({ id: adminAllowlist.id })
+      .select()
       .from(adminAllowlist)
-      .where(eq(adminAllowlist.emailNormalized, normalized))
+      .where(eq(adminAllowlist.emailNormalized, emailNormalized))
       .limit(1);
 
     if (existing.length > 0) {
-      return reply.status(400).send({
+      return reply.status(409).send({
         error: {
-          code: 'DUPLICATE_ADMIN',
+          code: 'ADMIN_ALREADY_EXISTS',
           message: 'Email is already in the administrator allowlist',
           requestId: req.id,
         },
@@ -660,7 +407,7 @@ export const adminRoutes: FastifyPluginAsync = async (server: FastifyInstance) =
     const [created] = await db
       .insert(adminAllowlist)
       .values({
-        emailNormalized: normalized,
+        emailNormalized,
         addedByAdminId: req.user.userId,
       })
       .returning();
@@ -671,60 +418,52 @@ export const adminRoutes: FastifyPluginAsync = async (server: FastifyInstance) =
   server.delete<{ Params: { id: string } }>('/v1/admin/admins/:id', async (req, reply) => {
     const db = getDb();
 
-    // 1. Find the target entry to be removed
-    const targetAdmin = await db
-      .select({ id: adminAllowlist.id, emailNormalized: adminAllowlist.emailNormalized })
+    const targetList = await db
+      .select()
       .from(adminAllowlist)
       .where(eq(adminAllowlist.id, req.params.id))
       .limit(1);
 
-    if (targetAdmin.length === 0) {
+    if (targetList.length === 0) {
       return reply.status(404).send({
-        error: {
-          code: 'ADMIN_NOT_FOUND',
-          message: 'Admin allowlist entry not found',
-          requestId: req.id,
-        },
+        error: { code: 'ADMIN_NOT_FOUND', message: 'Allowlist entry not found', requestId: req.id },
       });
     }
 
-    const targetEmail = targetAdmin[0].emailNormalized;
-    const currentAdminEmail = req.user.email.trim().toLowerCase();
-    const envAdminEmail = (config.initialAdminEmail || '').trim().toLowerCase();
+    const targetEntry = targetList[0];
 
-    // 2. Prevent removing the final administrator
-    const countRes = await db
-      .select({ count: sql<number>`count(*)` })
-      .from(adminAllowlist);
-
-    const totalAdmins = Number(countRes[0]?.count || 0);
-    if (totalAdmins <= 1) {
-      return reply.status(400).send({
-        error: {
-          code: 'CANNOT_REMOVE_LAST_ADMIN',
-          message: 'Cannot remove the last administrator from the allowlist',
-          requestId: req.id,
-        },
-      });
-    }
-
-    // 3. Prevent removing yourself
-    if (targetEmail === currentAdminEmail) {
+    if (targetEntry.emailNormalized === req.user.email.toLowerCase().trim()) {
       return reply.status(400).send({
         error: {
           code: 'CANNOT_REMOVE_SELF',
-          message: 'You cannot remove your own administrator account from the allowlist',
+          message: 'You cannot remove your own administrator account.',
           requestId: req.id,
         },
       });
     }
 
-    // 4. Prevent removing the environment / primary administrator
-    if (envAdminEmail && targetEmail === envAdminEmail) {
+    if (
+      config.initialAdminEmail &&
+      targetEntry.emailNormalized === config.initialAdminEmail.toLowerCase().trim()
+    ) {
       return reply.status(400).send({
         error: {
           code: 'CANNOT_REMOVE_ENV_ADMIN',
-          message: `Cannot remove the primary environment administrator (${envAdminEmail}) from the allowlist`,
+          message: 'Cannot remove the primary system administrator configured in environment.',
+          requestId: req.id,
+        },
+      });
+    }
+
+    const countRes = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(adminAllowlist);
+
+    if (countRes[0].count <= 1) {
+      return reply.status(400).send({
+        error: {
+          code: 'CANNOT_REMOVE_LAST_ADMIN',
+          message: 'Cannot remove the final remaining administrator from the allowlist.',
           requestId: req.id,
         },
       });
@@ -732,10 +471,6 @@ export const adminRoutes: FastifyPluginAsync = async (server: FastifyInstance) =
 
     await db.delete(adminAllowlist).where(eq(adminAllowlist.id, req.params.id));
 
-    return reply.status(200).send({
-      success: true,
-      message: 'Admin removed from allowlist successfully',
-    });
+    return reply.status(200).send({ success: true });
   });
 };
-

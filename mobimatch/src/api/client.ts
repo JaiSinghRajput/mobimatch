@@ -2,17 +2,15 @@ import * as SecureStore from 'expo-secure-store';
 import {
   TokenResponse,
   AppConfigResponse,
-  CompatibilityResult,
-  ModelSearchItem,
+  Category,
+  CategoryEntry,
   CompleteProfileRequest,
   UpdateProfileRequest,
   CreateIssueReportRequest,
-  CreateModelRequest,
 } from '@mobimatch/api-contracts';
 
-// For physical devices running Expo Go, use your PC's LAN IP (192.168.1.10) or configure EXPO_PUBLIC_API_URL.
-// For Android emulator, you can use 10.0.2.2.
-const DEFAULT_API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://mobimatch-backend-gw7a.onrender.com';
+const DEFAULT_API_URL =
+  process.env.EXPO_PUBLIC_API_URL || 'https://mobimatch-backend-gw7a.onrender.com';
 
 class UserApiClient {
   private baseUrl: string = DEFAULT_API_URL;
@@ -74,11 +72,10 @@ class UserApiClient {
     let response: Response;
     try {
       response = await fetch(url, { ...options, headers });
-    } catch (err) {
+    } catch {
       throw new Error('Network connection error. Please check your internet connection.');
     }
 
-    // Auto-refresh token if 401 and refresh token available
     if (response.status === 401 && this.refreshToken && !endpoint.includes('/auth/refresh')) {
       const refreshed = await this.refreshSession();
       if (refreshed) {
@@ -147,15 +144,13 @@ class UserApiClient {
       await this.request('/v1/auth/logout', {
         method: 'POST',
         body: JSON.stringify({ refreshToken: this.refreshToken }),
-      }).catch(() => { });
+      }).catch(() => {});
     }
     this.setTokens(null, null);
   }
 
   async logoutAll(): Promise<void> {
-    await this.request('/v1/auth/logout-all', {
-      method: 'POST',
-    });
+    await this.request('/v1/auth/logout-all', { method: 'POST' });
     this.setTokens(null, null);
   }
 
@@ -174,42 +169,24 @@ class UserApiClient {
   }
 
   async deleteAccount(): Promise<any> {
-    const res = await this.request('/v1/users/me', {
-      method: 'DELETE',
-    });
+    const res = await this.request('/v1/users/me', { method: 'DELETE' });
     this.setTokens(null, null);
     return res;
   }
 
-  async getBrands(): Promise<any[]> {
-    return this.request('/v1/brands');
+  // Category-Centric Public Endpoints
+  async getCategories(query?: string): Promise<Category[]> {
+    const q = query && query.trim() ? `?q=${encodeURIComponent(query.trim())}` : '';
+    return this.request<Category[]>(`/v1/categories${q}`);
   }
 
-  async getBrandModels(brandId: string): Promise<any[]> {
-    return this.request(`/v1/brands/${brandId}/models`);
-  }
-
-  async getCategories(): Promise<any[]> {
-    return this.request('/v1/categories');
-  }
-
-  async searchModels(query: string): Promise<ModelSearchItem[]> {
-    return this.request(`/v1/models/search?q=${encodeURIComponent(query)}`);
-  }
-
-  async getCompatibility(modelId: string, categoryId: string): Promise<CompatibilityResult> {
-    return this.request(`/v1/compatibility?modelId=${modelId}&categoryId=${categoryId}`);
+  async getCategoryEntries(categoryId: string, query?: string): Promise<CategoryEntry[]> {
+    const q = query && query.trim() ? `?q=${encodeURIComponent(query.trim())}` : '';
+    return this.request<CategoryEntry[]>(`/v1/categories/${categoryId}/entries${q}`);
   }
 
   async submitReport(data: CreateIssueReportRequest): Promise<any> {
     return this.request('/v1/reports', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-  }
-
-  async submitModelRequest(data: CreateModelRequest): Promise<any> {
-    return this.request('/v1/model-requests', {
       method: 'POST',
       body: JSON.stringify(data),
     });
@@ -228,4 +205,3 @@ class UserApiClient {
 }
 
 export const userApi = new UserApiClient();
-
