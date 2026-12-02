@@ -147,6 +147,8 @@ export const adSettings = pgTable('ad_settings', {
   showOnHome: boolean('show_on_home').default(true).notNull(),
   showOnResults: boolean('show_on_results').default(true).notNull(),
   showOnCatalog: boolean('show_on_catalog').default(true).notNull(),
+  showInListings: boolean('show_in_listings').default(true).notNull(),
+  listingAdInterval: integer('listing_ad_interval').default(5).notNull(),
   bannerRefreshIntervalSec: integer('banner_refresh_interval_sec').default(30).notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });

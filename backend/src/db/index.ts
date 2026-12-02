@@ -226,9 +226,14 @@ export async function runMigrations(): Promise<void> {
           show_on_home BOOLEAN NOT NULL DEFAULT TRUE,
           show_on_results BOOLEAN NOT NULL DEFAULT TRUE,
           show_on_catalog BOOLEAN NOT NULL DEFAULT TRUE,
+          show_in_listings BOOLEAN NOT NULL DEFAULT TRUE,
+          listing_ad_interval INTEGER NOT NULL DEFAULT 5,
           banner_refresh_interval_sec INTEGER NOT NULL DEFAULT 30,
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+
+      ALTER TABLE ad_settings ADD COLUMN IF NOT EXISTS show_in_listings BOOLEAN NOT NULL DEFAULT TRUE;
+      ALTER TABLE ad_settings ADD COLUMN IF NOT EXISTS listing_ad_interval INTEGER NOT NULL DEFAULT 5;
 
       CREATE TABLE IF NOT EXISTS custom_banners (
           id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

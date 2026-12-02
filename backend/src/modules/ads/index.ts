@@ -2,7 +2,7 @@ import { FastifyPluginAsync } from 'fastify';
 import { eq, desc, sql } from 'drizzle-orm';
 import { getDb } from '../../db';
 import { adSettings, customBanners } from '../../db/schema';
-import { getCache, setCache } from '../../cache';
+import { getCache, setCache, invalidateCacheKeys } from '../../cache';
 
 export const adsRoutes: FastifyPluginAsync = async (server) => {
   // ==========================================
@@ -29,6 +29,8 @@ export const adsRoutes: FastifyPluginAsync = async (server) => {
         showOnHome: true,
         showOnResults: true,
         showOnCatalog: true,
+        showInListings: true,
+        listingAdInterval: 5,
         bannerRefreshIntervalSec: 30,
         customBanners: [],
       };
@@ -57,6 +59,19 @@ export const adsRoutes: FastifyPluginAsync = async (server) => {
       .update(customBanners)
       .set({
         clickCount: sql`${customBanners.clickCount} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(eq(customBanners.id, req.params.id));
+
+    return reply.status(200).send({ success: true });
+  });
+
+  server.post<{ Params: { id: string } }>('/v1/ads/banners/:id/impression', async (req, reply) => {
+    const db = getDb();
+    await db
+      .update(customBanners)
+      .set({
+        impressionCount: sql`${customBanners.impressionCount} + 1`,
         updatedAt: new Date(),
       })
       .where(eq(customBanners.id, req.params.id));
@@ -112,6 +127,8 @@ export const adsRoutes: FastifyPluginAsync = async (server) => {
         showOnHome?: boolean;
         showOnResults?: boolean;
         showOnCatalog?: boolean;
+        showInListings?: boolean;
+        listingAdInterval?: number;
         bannerRefreshIntervalSec?: number;
       };
     }>('/v1/admin/ads/settings', async (req, reply) => {
@@ -133,6 +150,7 @@ export const adsRoutes: FastifyPluginAsync = async (server) => {
           .returning();
       }
 
+      await invalidateCacheKeys(['mobimatch:ads:config']);
       return reply.status(200).send(updated);
     });
 
@@ -181,6 +199,7 @@ export const adsRoutes: FastifyPluginAsync = async (server) => {
         })
         .returning();
 
+      await invalidateCacheKeys(['mobimatch:ads:config']);
       return reply.status(201).send(banner);
     });
 
@@ -206,6 +225,7 @@ export const adsRoutes: FastifyPluginAsync = async (server) => {
         .where(eq(customBanners.id, req.params.id))
         .returning();
 
+      await invalidateCacheKeys(['mobimatch:ads:config']);
       return reply.status(200).send(updated);
     });
 
@@ -213,6 +233,7 @@ export const adsRoutes: FastifyPluginAsync = async (server) => {
     adminScope.delete<{ Params: { id: string } }>('/v1/admin/ads/banners/:id', async (req, reply) => {
       const db = getDb();
       await db.delete(customBanners).where(eq(customBanners.id, req.params.id));
+      await invalidateCacheKeys(['mobimatch:ads:config']);
       return reply.status(200).send({ success: true });
     });
   });

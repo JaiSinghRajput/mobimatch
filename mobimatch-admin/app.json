@@ -9,7 +9,7 @@
     "splash": {
       "image": "./assets/splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#071A3E"
     },
     "android": {
       "package": "com.mobimatch.admin",
@@ -18,7 +18,7 @@
       "targetSdkVersion": 36,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "backgroundColor": "#071A3E"
       },
       "permissions": [
         "INTERNET",
@@ -40,6 +40,15 @@
             "usesCleartextTraffic": false,
             "enableMinifyInReleaseBuilds": true
           }
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#071A3E"
         }
       ]
     ],

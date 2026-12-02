@@ -11,8 +11,13 @@ import {
   StatusBar,
   Image,
   Linking,
+  BackHandler,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as SplashScreen from 'expo-splash-screen';
+import { Ionicons } from '@expo/vector-icons';
 import {
   GoogleSignin,
   statusCodes,
@@ -22,6 +27,8 @@ import {
 import { adminApi } from './src/api/client';
 import { colors, spacing, typography } from './src/theme';
 import { AppConfigResponse, splitMultilineEntries } from '@mobimatch/api-contracts';
+
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
 type AdminTab = 'categories' | 'users' | 'reports' | 'allowlist' | 'ads';
 
@@ -55,6 +62,7 @@ function AdminAppContent() {
 
   // Categories State
   const [categories, setCategories] = useState<any[]>([]);
+  const [showCreateCategoryForm, setShowCreateCategoryForm] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [newCategoryDesc, setNewCategoryDesc] = useState('');
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
@@ -64,6 +72,7 @@ function AdminAppContent() {
   // Category Entries State (for selected category)
   const [selectedCategory, setSelectedCategory] = useState<any | null>(null);
   const [entries, setEntries] = useState<any[]>([]);
+  const [showAddEntriesForm, setShowAddEntriesForm] = useState(false);
   const [entrySearchQuery, setEntrySearchQuery] = useState('');
   const [multilineInput, setMultilineInput] = useState('');
   const [showEntryReview, setShowEntryReview] = useState(false);
@@ -91,12 +100,15 @@ function AdminAppContent() {
     showOnHome: true,
     showOnResults: true,
     showOnCatalog: true,
+    showInListings: true,
+    listingAdInterval: 5,
     bannerRefreshIntervalSec: 30,
   });
   const [customBannersList, setCustomBannersList] = useState<any[]>([]);
   const [adsSubMode, setAdsSubMode] = useState<'admob' | 'banners' | 'preview'>('admob');
   const [savingAdSettings, setSavingAdSettings] = useState(false);
   const [previewPlacement, setPreviewPlacement] = useState<'home' | 'results' | 'catalog'>('home');
+  const [editingBannerId, setEditingBannerId] = useState<string | null>(null);
   const [bannerTitleInput, setBannerTitleInput] = useState('');
   const [bannerDescInput, setBannerDescInput] = useState('');
   const [bannerImageInput, setBannerImageInput] = useState('');
@@ -154,12 +166,37 @@ function AdminAppContent() {
           setIsAllowlisted(true);
         }
         setRestoringSession(false);
+        SplashScreen.hideAsync().catch(() => {});
       }
     );
     return () => {
       active = false;
     };
   }, []);
+
+  // Native Android hardware back button handling
+  useEffect(() => {
+    const onBackPress = () => {
+      if (!currentUser) return false;
+      if (sidebarOpen) {
+        setSidebarOpen(false);
+        return true;
+      }
+      if (activeTab === 'categories' && selectedCategory) {
+        setSelectedCategory(null);
+        setEditingEntryId(null);
+        setShowAddEntriesForm(false);
+        return true;
+      }
+      if (activeTab !== 'categories') {
+        setActiveTab('categories');
+        return true;
+      }
+      return false;
+    };
+    const sub = BackHandler.addEventListener('hardwareBackPress', onBackPress);
+    return () => sub.remove();
+  }, [currentUser, sidebarOpen, activeTab, selectedCategory]);
 
   // Configure Google Sign-In
   useEffect(() => {
@@ -383,30 +420,49 @@ function AdminAppContent() {
     Alert.alert('Test IDs Loaded ✓', 'Official Google AdMob sample IDs loaded.');
   };
 
-  const handleCreateCustomBanner = async () => {
+  const handleStartEditBanner = (banner: any) => {
+    setEditingBannerId(banner.id);
+    setBannerTitleInput(banner.title || '');
+    setBannerDescInput(banner.description || '');
+    setBannerTargetInput(banner.targetUrl || '');
+    setBannerImageInput(banner.imageUrl || '');
+    setBannerPlacementSelect((banner.placement as any) || 'all');
+  };
+
+  const handleCancelEditBanner = () => {
+    setEditingBannerId(null);
+    setBannerTitleInput('');
+    setBannerDescInput('');
+    setBannerImageInput('');
+    setBannerTargetInput('');
+    setBannerPlacementSelect('all');
+  };
+
+  const handleSaveCustomBanner = async () => {
     if (!bannerTitleInput.trim() || !bannerDescInput.trim() || !bannerTargetInput.trim()) {
       Alert.alert('Required Fields', 'Please fill in banner title, description, and target URL.');
       return;
     }
     setCreatingBanner(true);
     try {
-      await adminApi.createCustomBanner({
+      const payload = {
         title: bannerTitleInput.trim(),
         description: bannerDescInput.trim(),
         imageUrl: bannerImageInput.trim() || null,
         targetUrl: bannerTargetInput.trim(),
         placement: bannerPlacementSelect,
-        isActive: true,
-      });
-      setBannerTitleInput('');
-      setBannerDescInput('');
-      setBannerImageInput('');
-      setBannerTargetInput('');
-      setBannerPlacementSelect('all');
+      };
+      if (editingBannerId) {
+        await adminApi.updateCustomBanner(editingBannerId, payload);
+        Alert.alert('Campaign Updated ✓', 'Published house promotion updated successfully.');
+      } else {
+        await adminApi.createCustomBanner({ ...payload, isActive: true });
+        Alert.alert('Banner Created ✓', 'House promotion banner published successfully.');
+      }
+      handleCancelEditBanner();
       loadAds();
-      Alert.alert('Banner Created ✓', 'House promotion banner published successfully.');
     } catch (e: any) {
-      Alert.alert('Create Error', e.message || 'Failed to create banner');
+      Alert.alert('Save Error', e.message || 'Failed to save banner');
     } finally {
       setCreatingBanner(false);
     }
@@ -490,21 +546,15 @@ function AdminAppContent() {
   // ==========================================
   if (restoringSession) {
     return (
-      <SafeAreaView style={[styles.container, { backgroundColor: colors.surface }]}>
-        <StatusBar barStyle="dark-content" />
+      <SafeAreaView style={[styles.container, { backgroundColor: '#071A3E' }]}>
+        <StatusBar barStyle="light-content" />
         <View style={styles.centerCard}>
           <Image
-            source={require('./assets/icon.png')}
+            source={require('./assets/splash.png')}
             style={styles.splashLogo}
             resizeMode="contain"
           />
-          <Text style={[typography.h1, { color: colors.primary, marginBottom: 4 }]}>
-            MobiMatch Admin
-          </Text>
-          <Text style={[typography.bodySecondary, { marginBottom: 24 }]}>
-            Category & Entry Management Portal
-          </Text>
-          <ActivityIndicator size="small" color={colors.primary} />
+          <ActivityIndicator size="small" color="#38BDF8" style={{ marginTop: 16 }} />
         </View>
       </SafeAreaView>
     );
@@ -816,53 +866,100 @@ function AdminAppContent() {
       )}
 
       {/* Tab Contents */}
-      <ScrollView style={styles.scrollContent} keyboardShouldPersistTaps="handled">
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 24}
+      >
+      <ScrollView
+        style={styles.scrollContent}
+        contentContainerStyle={{ paddingBottom: 140 }}
+        keyboardShouldPersistTaps="handled"
+      >
         {/* 1. Categories & Entries Tab */}
         {activeTab === 'categories' && !selectedCategory && (
           <View>
-            <Text style={[typography.h3, { marginBottom: 4 }]}>
-              Categories ({categories.length})
-            </Text>
-            <Text style={[typography.bodySecondary, { marginBottom: 12 }]}>
-              Create categories and tap any category to manage its plain-text entries.
-            </Text>
-
-            {/* Create Category Card */}
-            <View style={styles.card}>
-              <Text style={styles.label}>Create New Category</Text>
-              <TextInput
-                style={[styles.input, { marginBottom: 8 }]}
-                placeholder="Category Name (e.g. Battery, Display, Charging Flex)"
-                value={newCategoryName}
-                onChangeText={setNewCategoryName}
-              />
-              <TextInput
-                style={[styles.input, { marginBottom: 10 }]}
-                placeholder="Optional Description"
-                value={newCategoryDesc}
-                onChangeText={setNewCategoryDesc}
-              />
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+              <View style={{ flex: 1, marginRight: 10 }}>
+                <Text style={[typography.h3]}>
+                  Categories ({categories.length})
+                </Text>
+                <Text style={[typography.bodySecondary, { marginTop: 2 }]}>
+                  Tap any category to manage its plain-text entries.
+                </Text>
+              </View>
               <TouchableOpacity
-                style={[styles.button, { backgroundColor: colors.primary }]}
-                onPress={async () => {
-                  const trimmed = newCategoryName.trim();
-                  if (!trimmed) {
-                    Alert.alert('Required', 'Please enter a category name.');
-                    return;
-                  }
-                  try {
-                    await adminApi.createCategory(trimmed, newCategoryDesc.trim() || null);
-                    setNewCategoryName('');
-                    setNewCategoryDesc('');
-                    loadCategories();
-                  } catch (e: any) {
-                    Alert.alert('Error', e.message || 'Cannot create category');
-                  }
-                }}
+                style={[
+                  styles.smallBtn,
+                  {
+                    backgroundColor: showCreateCategoryForm ? colors.surfaceSubtle : colors.primary,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    paddingHorizontal: 12,
+                  },
+                ]}
+                onPress={() => setShowCreateCategoryForm(!showCreateCategoryForm)}
               >
-                <Text style={[typography.button, { color: '#fff' }]}>➕ Create Category</Text>
+                <Ionicons
+                  name={showCreateCategoryForm ? 'close' : 'add'}
+                  size={16}
+                  color={showCreateCategoryForm ? colors.textPrimary : '#fff'}
+                />
+                <Text
+                  style={{
+                    color: showCreateCategoryForm ? colors.textPrimary : '#fff',
+                    fontSize: 12,
+                    fontWeight: '700',
+                  }}
+                >
+                  {showCreateCategoryForm ? 'Close' : 'New Category'}
+                </Text>
               </TouchableOpacity>
             </View>
+
+            {/* Collapsible Create Category Card */}
+            {(showCreateCategoryForm || categories.length === 0) && (
+              <View style={[styles.card, { marginTop: 8 }]}>
+                <Text style={styles.label}>Create New Category</Text>
+                <TextInput
+                  style={[styles.input, { marginBottom: 8 }]}
+                  placeholder="Category Name (e.g. Battery, Display, Charging Flex)"
+                  placeholderTextColor={colors.textMuted}
+                  value={newCategoryName}
+                  onChangeText={setNewCategoryName}
+                />
+                <TextInput
+                  style={[styles.input, { marginBottom: 10 }]}
+                  placeholder="Optional Description (e.g. Original & OEM battery compatibility)"
+                  placeholderTextColor={colors.textMuted}
+                  value={newCategoryDesc}
+                  onChangeText={setNewCategoryDesc}
+                />
+                <TouchableOpacity
+                  style={[styles.button, { backgroundColor: colors.primary, flexDirection: 'row', gap: 6 }]}
+                  onPress={async () => {
+                    const trimmed = newCategoryName.trim();
+                    if (!trimmed) {
+                      Alert.alert('Required', 'Please enter a category name.');
+                      return;
+                    }
+                    try {
+                      await adminApi.createCategory(trimmed, newCategoryDesc.trim() || null);
+                      setNewCategoryName('');
+                      setNewCategoryDesc('');
+                      setShowCreateCategoryForm(false);
+                      loadCategories();
+                    } catch (e: any) {
+                      Alert.alert('Error', e.message || 'Cannot create category');
+                    }
+                  }}
+                >
+                  <Ionicons name="add-circle-outline" size={18} color="#fff" />
+                  <Text style={[typography.button, { color: '#fff' }]}>Create Category</Text>
+                </TouchableOpacity>
+              </View>
+            )}
 
             <Text style={[typography.h3, { marginTop: 12, marginBottom: 10 }]}>
               All Categories
@@ -1005,97 +1102,134 @@ function AdminAppContent() {
         {/* 1B. Category Entries View (Inside Selected Category) */}
         {activeTab === 'categories' && selectedCategory && (
           <View>
-            <TouchableOpacity
-              style={styles.backBtn}
-              onPress={() => {
-                setSelectedCategory(null);
-                setEditingEntryId(null);
-                loadCategories();
-              }}
-            >
-              <Text style={{ color: colors.primary, fontWeight: '700' }}>← Back to Categories</Text>
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <TouchableOpacity
+                style={[styles.backBtn, { marginBottom: 0, flexDirection: 'row', alignItems: 'center', gap: 4 }]}
+                onPress={() => {
+                  setSelectedCategory(null);
+                  setEditingEntryId(null);
+                  setShowAddEntriesForm(false);
+                  loadCategories();
+                }}
+              >
+                <Ionicons name="arrow-back" size={16} color={colors.primary} />
+                <Text style={{ color: colors.primary, fontWeight: '700' }}>Back to Categories</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.smallBtn,
+                  {
+                    backgroundColor: showAddEntriesForm ? colors.surfaceSubtle : colors.primary,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    paddingHorizontal: 12,
+                  },
+                ]}
+                onPress={() => setShowAddEntriesForm(!showAddEntriesForm)}
+              >
+                <Ionicons
+                  name={showAddEntriesForm ? 'close' : 'add'}
+                  size={16}
+                  color={showAddEntriesForm ? colors.textPrimary : '#fff'}
+                />
+                <Text
+                  style={{
+                    color: showAddEntriesForm ? colors.textPrimary : '#fff',
+                    fontSize: 12,
+                    fontWeight: '700',
+                  }}
+                >
+                  {showAddEntriesForm ? 'Hide Form' : 'Add Entries'}
+                </Text>
+              </TouchableOpacity>
+            </View>
 
             <Text style={[typography.h2, { marginBottom: 4 }]}>{selectedCategory.name}</Text>
             <Text style={[typography.bodySecondary, { marginBottom: 12 }]}>
-              Each non-empty line is saved as one independent plain-text entry. Text is stored exactly as entered.
+              Each non-empty line is saved as one independent plain-text entry.
             </Text>
 
-            {/* Multiline Entry Creator */}
-            <View style={styles.card}>
-              <Text style={styles.label}>Add Plain-Text Entries (One Per Line)</Text>
-              <TextInput
-                style={[styles.input, { minHeight: 110, textAlignVertical: 'top', marginBottom: 10 }]}
-                multiline
-                placeholder={
-                  'BT6829G = Redmi Note 9 Pro = Vivo Y30\nBN46 = Redmi Note 8 = Redmi 8\nEB-BA505ABU = Samsung A50 = Samsung A30s'
-                }
-                value={multilineInput}
-                onChangeText={setMultilineInput}
-              />
+            {/* Collapsible Multiline Entry Creator */}
+            {(showAddEntriesForm || entries.length === 0) && (
+              <View style={styles.card}>
+                <Text style={styles.label}>Add Plain-Text Entries (One Per Line)</Text>
+                <TextInput
+                  style={[styles.input, { minHeight: 110, textAlignVertical: 'top', marginBottom: 10 }]}
+                  multiline
+                  placeholder={
+                    'BT6829G = Redmi Note 9 Pro = Vivo Y30\nBN46 = Redmi Note 8 = Redmi 8\nEB-BA505ABU = Samsung A50 = Samsung A30s'
+                  }
+                  placeholderTextColor={colors.textMuted}
+                  value={multilineInput}
+                  onChangeText={setMultilineInput}
+                />
 
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <TouchableOpacity
-                  style={[
-                    styles.smallBtn,
-                    { backgroundColor: colors.surfaceSubtle, borderWidth: 1, borderColor: colors.borderDark, flex: 1 },
-                  ]}
-                  onPress={() => setShowEntryReview(!showEntryReview)}
-                >
-                  <Text style={{ color: colors.textPrimary, fontSize: 12, fontWeight: '700', textAlign: 'center' }}>
-                    {showEntryReview ? 'Hide Review' : `👁️ Review (${parsedLinesPreview.length})`}
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[styles.smallBtn, { backgroundColor: colors.primary, flex: 1 }]}
-                  onPress={handleSaveEntries}
-                  disabled={loading}
-                >
-                  {loading ? (
-                    <ActivityIndicator size="small" color="#fff" />
-                  ) : (
-                    <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700', textAlign: 'center' }}>
-                      💾 Save Entries ({parsedLinesPreview.filter((l) => !l.isDuplicate).length})
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TouchableOpacity
+                    style={[
+                      styles.smallBtn,
+                      { backgroundColor: colors.surfaceSubtle, borderWidth: 1, borderColor: colors.borderDark, flex: 1 },
+                    ]}
+                    onPress={() => setShowEntryReview(!showEntryReview)}
+                  >
+                    <Text style={{ color: colors.textPrimary, fontSize: 12, fontWeight: '700', textAlign: 'center' }}>
+                      {showEntryReview ? 'Hide Review' : `Review (${parsedLinesPreview.length})`}
                     </Text>
-                  )}
-                </TouchableOpacity>
-              </View>
+                  </TouchableOpacity>
 
-              {showEntryReview && parsedLinesPreview.length > 0 && (
-                <View style={{ marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.border }}>
-                  <Text style={[typography.caption, { fontWeight: '700', marginBottom: 6 }]}>
-                    Entries Preview (each line stored verbatim):
-                  </Text>
-                  {parsedLinesPreview.map((item, idx) => (
-                    <View
-                      key={`${idx}-${item.content}`}
-                      style={{
-                        paddingVertical: 5,
-                        paddingHorizontal: 8,
-                        borderRadius: 6,
-                        marginBottom: 4,
-                        backgroundColor: item.isDuplicate ? colors.warningBg : colors.surfaceSubtle,
-                      }}
-                    >
-                      <Text style={{ fontSize: 12, color: colors.textPrimary }}>
-                        {idx + 1}. {item.content}
+                  <TouchableOpacity
+                    style={[styles.smallBtn, { backgroundColor: colors.primary, flex: 1 }]}
+                    onPress={handleSaveEntries}
+                    disabled={loading}
+                  >
+                    {loading ? (
+                      <ActivityIndicator size="small" color="#fff" />
+                    ) : (
+                      <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700', textAlign: 'center' }}>
+                        Save Entries ({parsedLinesPreview.filter((l) => !l.isDuplicate).length})
                       </Text>
-                      {item.isDuplicate && (
-                        <Text style={{ fontSize: 10, color: colors.warningText, fontWeight: '700' }}>
-                          Duplicate in category (will be skipped)
-                        </Text>
-                      )}
-                    </View>
-                  ))}
+                    )}
+                  </TouchableOpacity>
                 </View>
-              )}
-            </View>
+
+                {showEntryReview && parsedLinesPreview.length > 0 && (
+                  <View style={{ marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.border }}>
+                    <Text style={[typography.caption, { fontWeight: '700', marginBottom: 6 }]}>
+                      Entries Preview (each line stored verbatim):
+                    </Text>
+                    {parsedLinesPreview.map((item, idx) => (
+                      <View
+                        key={`${idx}-${item.content}`}
+                        style={{
+                          paddingVertical: 5,
+                          paddingHorizontal: 8,
+                          borderRadius: 6,
+                          marginBottom: 4,
+                          backgroundColor: item.isDuplicate ? colors.warningBg : colors.surfaceSubtle,
+                        }}
+                      >
+                        <Text style={{ fontSize: 12, color: colors.textPrimary }}>
+                          {idx + 1}. {item.content}
+                        </Text>
+                        {item.isDuplicate && (
+                          <Text style={{ fontSize: 10, color: colors.warningText, fontWeight: '700' }}>
+                            Duplicate in category (will be skipped)
+                          </Text>
+                        )}
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </View>
+            )}
 
             {/* Search Existing Entries in this Category */}
             <TextInput
-              style={[styles.input, { marginTop: 8, marginBottom: 10 }]}
+              style={[styles.input, { marginTop: 4, marginBottom: 10 }]}
               placeholder={`Search entries inside ${selectedCategory.name}...`}
+              placeholderTextColor={colors.textMuted}
               value={entrySearchQuery}
               onChangeText={setEntrySearchQuery}
             />
@@ -1584,6 +1718,7 @@ function AdminAppContent() {
                   { key: 'showOnHome', label: '🏠 Home Screen' },
                   { key: 'showOnResults', label: '🔍 Entry Results' },
                   { key: 'showOnCatalog', label: '📂 Category Screen' },
+                  { key: 'showInListings', label: '📰 Large In-Listing Ads' },
                 ].map((item) => {
                   const isChecked = !!adSettingsData[item.key];
                   return (
@@ -1610,6 +1745,54 @@ function AdminAppContent() {
                   );
                 })}
               </View>
+
+              {adSettingsData.showInListings !== false && (
+                <View style={{ marginTop: 12 }}>
+                  <Text style={styles.adFieldLabel}>Large Ad Frequency (Between Listings)</Text>
+                  <View style={styles.adPlacementRow}>
+                    {[3, 5, 8, 10].map((interval) => (
+                      <TouchableOpacity
+                        key={interval}
+                        style={[
+                          styles.adScreenPill,
+                          (adSettingsData.listingAdInterval || 5) === interval &&
+                            styles.adScreenPillActive,
+                        ]}
+                        onPress={() =>
+                          setAdSettingsData((prev: any) => ({
+                            ...prev,
+                            listingAdInterval: interval,
+                          }))
+                        }
+                      >
+                        <Text
+                          style={[
+                            styles.adScreenPillText,
+                            (adSettingsData.listingAdInterval || 5) === interval &&
+                              styles.adScreenPillTextActive,
+                          ]}
+                        >
+                          Every {interval} items
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </View>
+              )}
+
+              <TouchableOpacity
+                style={[styles.smallBtn, { backgroundColor: colors.primary, marginTop: 14 }]}
+                onPress={handleSaveAdSettings}
+                disabled={savingAdSettings}
+              >
+                {savingAdSettings ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <Text style={{ color: '#fff', fontWeight: '700', fontSize: 13, textAlign: 'center' }}>
+                    💾 Save Mode & Placement Settings
+                  </Text>
+                )}
+              </TouchableOpacity>
             </View>
 
             <View style={styles.adSubNav}>
@@ -1648,6 +1831,8 @@ function AdminAppContent() {
                 <Text style={styles.adFieldLabel}>Android App ID</Text>
                 <TextInput
                   style={styles.input}
+                  placeholder="ca-app-pub-xxxxxxxxxxxxxxxx~yyyyyyyyyy"
+                  placeholderTextColor={colors.textMuted}
                   value={adSettingsData.admobAppId || ''}
                   onChangeText={(val) =>
                     setAdSettingsData((prev: any) => ({ ...prev, admobAppId: val }))
@@ -1657,6 +1842,8 @@ function AdminAppContent() {
                 <Text style={[styles.adFieldLabel, { marginTop: 10 }]}>Banner Ad Unit ID</Text>
                 <TextInput
                   style={styles.input}
+                  placeholder="ca-app-pub-xxxxxxxxxxxxxxxx/yyyyyyyyyy"
+                  placeholderTextColor={colors.textMuted}
                   value={adSettingsData.admobBannerId || ''}
                   onChangeText={(val) =>
                     setAdSettingsData((prev: any) => ({ ...prev, admobBannerId: val }))
@@ -1666,6 +1853,8 @@ function AdminAppContent() {
                 <Text style={[styles.adFieldLabel, { marginTop: 10 }]}>Interstitial Ad Unit ID</Text>
                 <TextInput
                   style={styles.input}
+                  placeholder="ca-app-pub-xxxxxxxxxxxxxxxx/yyyyyyyyyy"
+                  placeholderTextColor={colors.textMuted}
                   value={adSettingsData.admobInterstitialId || ''}
                   onChangeText={(val) =>
                     setAdSettingsData((prev: any) => ({ ...prev, admobInterstitialId: val }))
@@ -1675,6 +1864,8 @@ function AdminAppContent() {
                 <Text style={[styles.adFieldLabel, { marginTop: 10 }]}>Rewarded Ad Unit ID</Text>
                 <TextInput
                   style={styles.input}
+                  placeholder="ca-app-pub-xxxxxxxxxxxxxxxx/yyyyyyyyyy"
+                  placeholderTextColor={colors.textMuted}
                   value={adSettingsData.admobRewardedId || ''}
                   onChangeText={(val) =>
                     setAdSettingsData((prev: any) => ({ ...prev, admobRewardedId: val }))
@@ -1718,13 +1909,16 @@ function AdminAppContent() {
             {adsSubMode === 'banners' && (
               <View>
                 <View style={styles.card}>
-                  <Text style={[typography.h3, { marginBottom: 8 }]}>Create In-House Promotion</Text>
+                  <Text style={[typography.h3, { marginBottom: 8 }]}>
+                    {editingBannerId ? 'Edit Published Campaign' : 'Create In-House Promotion'}
+                  </Text>
                   <Text style={styles.adFieldLabel}>Campaign Headline *</Text>
                   <TextInput
                     style={styles.input}
                     value={bannerTitleInput}
                     onChangeText={setBannerTitleInput}
                     placeholder="e.g. Wholesale OCA Glass & Touch Screens"
+                    placeholderTextColor={colors.textMuted}
                   />
                   <Text style={[styles.adFieldLabel, { marginTop: 10 }]}>Description / Deal *</Text>
                   <TextInput
@@ -1732,6 +1926,7 @@ function AdminAppContent() {
                     value={bannerDescInput}
                     onChangeText={setBannerDescInput}
                     placeholder="e.g. Original factory grade with warranty."
+                    placeholderTextColor={colors.textMuted}
                   />
                   <Text style={[styles.adFieldLabel, { marginTop: 10 }]}>Destination / WhatsApp URL *</Text>
                   <TextInput
@@ -1739,6 +1934,7 @@ function AdminAppContent() {
                     value={bannerTargetInput}
                     onChangeText={setBannerTargetInput}
                     placeholder="https://wa.me/919461000000"
+                    placeholderTextColor={colors.textMuted}
                     autoCapitalize="none"
                   />
                   <Text style={[styles.adFieldLabel, { marginTop: 10 }]}>Image URL (Optional)</Text>
@@ -1747,6 +1943,7 @@ function AdminAppContent() {
                     value={bannerImageInput}
                     onChangeText={setBannerImageInput}
                     placeholder="https://example.com/banner-icon.png"
+                    placeholderTextColor={colors.textMuted}
                     autoCapitalize="none"
                   />
                   <Text style={[styles.adFieldLabel, { marginTop: 10 }]}>Target Placement</Text>
@@ -1776,19 +1973,34 @@ function AdminAppContent() {
                       </TouchableOpacity>
                     ))}
                   </View>
-                  <TouchableOpacity
-                    style={[styles.smallBtn, { backgroundColor: colors.primary, marginTop: 16 }]}
-                    onPress={handleCreateCustomBanner}
-                    disabled={creatingBanner}
-                  >
-                    {creatingBanner ? (
-                      <ActivityIndicator size="small" color="#fff" />
-                    ) : (
-                      <Text style={{ color: '#fff', fontWeight: '700', fontSize: 13, textAlign: 'center' }}>
-                        ➕ Publish In-House Promotion
-                      </Text>
+                  <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
+                    {editingBannerId && (
+                      <TouchableOpacity
+                        style={[
+                          styles.smallBtn,
+                          { backgroundColor: colors.surfaceSubtle, flex: 1, borderWidth: 1, borderColor: colors.borderDark },
+                        ]}
+                        onPress={handleCancelEditBanner}
+                      >
+                        <Text style={{ color: colors.textSecondary, fontWeight: '700', fontSize: 13, textAlign: 'center' }}>
+                          Cancel
+                        </Text>
+                      </TouchableOpacity>
                     )}
-                  </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.smallBtn, { backgroundColor: colors.primary, flex: 2 }]}
+                      onPress={handleSaveCustomBanner}
+                      disabled={creatingBanner}
+                    >
+                      {creatingBanner ? (
+                        <ActivityIndicator size="small" color="#fff" />
+                      ) : (
+                        <Text style={{ color: '#fff', fontWeight: '700', fontSize: 13, textAlign: 'center' }}>
+                          {editingBannerId ? '💾 Update Campaign' : '➕ Publish In-House Promotion'}
+                        </Text>
+                      )}
+                    </TouchableOpacity>
+                  </View>
                 </View>
 
                 {customBannersList.map((banner) => (
@@ -1804,10 +2016,10 @@ function AdminAppContent() {
                         🔗 {banner.targetUrl}
                       </Text>
                       <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 4 }}>
-                        👁️ {banner.impressionCount || 0} views • 👆 {banner.clickCount || 0} clicks
+                        👁️ {banner.impressionCount ?? 0} views • 👆 {banner.clickCount ?? 0} clicks
                       </Text>
                     </View>
-                    <View style={{ alignItems: 'flex-end', gap: 8 }}>
+                    <View style={{ alignItems: 'flex-end', gap: 6 }}>
                       <TouchableOpacity
                         style={[
                           styles.adStatusToggleBtn,
@@ -1824,6 +2036,12 @@ function AdminAppContent() {
                         >
                           {banner.isActive ? 'Active' : 'Paused'}
                         </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[styles.smallBtn, { backgroundColor: colors.primaryLighter, paddingHorizontal: 10 }]}
+                        onPress={() => handleStartEditBanner(banner)}
+                      >
+                        <Text style={{ color: colors.primary, fontSize: 11, fontWeight: '700' }}>Edit</Text>
                       </TouchableOpacity>
                       <TouchableOpacity
                         style={[styles.smallBtn, { backgroundColor: colors.errorBg, paddingHorizontal: 10 }]}
@@ -1980,6 +2198,7 @@ function AdminAppContent() {
 
         <View style={{ height: 40 }} />
       </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }

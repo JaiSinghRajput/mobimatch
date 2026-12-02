@@ -202,6 +202,12 @@ class UserApiClient {
       method: 'POST',
     });
   }
+
+  async recordBannerImpression(bannerId: string): Promise<any> {
+    return this.request(`/v1/ads/banners/${bannerId}/impression`, {
+      method: 'POST',
+    });
+  }
 }
 
 export const userApi = new UserApiClient();

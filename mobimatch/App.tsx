@@ -11,9 +11,14 @@ import {
   Alert,
   Linking,
   Image,
+  BackHandler,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
+import * as SplashScreen from 'expo-splash-screen';
+import { Ionicons } from '@expo/vector-icons';
 import {
   GoogleSignin,
   statusCodes,
@@ -22,13 +27,50 @@ import {
 } from '@react-native-google-signin/google-signin';
 import { userApi } from './src/api/client';
 import { colors, spacing, typography } from './src/theme';
-import { GoogleAdBanner } from './src/components/GoogleAdBanner';
+import {
+  GoogleAdBanner,
+  useAdConfig,
+  triggerInterstitialIfReady,
+} from './src/components/GoogleAdBanner';
 import {
   Category,
   CategoryEntry,
   AppConfigResponse,
   IssueReportType,
 } from '@mobimatch/api-contracts';
+
+SplashScreen.preventAutoHideAsync().catch(() => {});
+
+function HighlightedText({
+  text,
+  query,
+  style,
+}: {
+  text: string;
+  query: string;
+  style?: any;
+}) {
+  const trimmed = query.trim();
+  if (!trimmed) {
+    return <Text style={style}>{text}</Text>;
+  }
+  const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regex = new RegExp(`(${escaped})`, 'gi');
+  const parts = text.split(regex);
+  return (
+    <Text style={style}>
+      {parts.map((part, i) =>
+        i % 2 === 1 ? (
+          <Text key={i} style={styles.searchHighlight}>
+            {part}
+          </Text>
+        ) : (
+          <Text key={i}>{part}</Text>
+        )
+      )}
+    </Text>
+  );
+}
 
 type Screen = 'home' | 'category' | 'report_issue' | 'profile';
 
@@ -52,6 +94,7 @@ function UserAppContent() {
   const [loading, setLoading] = useState<boolean>(false);
   const [appConfig, setAppConfig] = useState<AppConfigResponse | null>(null);
   const [currentScreen, setCurrentScreen] = useState<Screen>('home');
+  const adConfig = useAdConfig();
 
   // Demo & Profile Form States
   const [demoEmailInput, setDemoEmailInput] = useState('test@mobimatch.local');
@@ -96,12 +139,33 @@ function UserAppContent() {
           setCurrentUser(sessionResult.value);
         }
         setRestoringSession(false);
+        SplashScreen.hideAsync().catch(() => {});
       }
     );
     return () => {
       active = false;
     };
   }, []);
+
+  // Native Android hardware back button handling
+  useEffect(() => {
+    const onBackPress = () => {
+      if (!currentUser || !currentUser.isProfileComplete) return false;
+      if (currentScreen === 'report_issue') {
+        setCurrentScreen(selectedCategory ? 'category' : 'home');
+        return true;
+      }
+      if (currentScreen === 'category' || currentScreen === 'profile') {
+        setCurrentScreen('home');
+        setSelectedCategory(null);
+        setEntrySearch('');
+        return true;
+      }
+      return false;
+    };
+    const sub = BackHandler.addEventListener('hardwareBackPress', onBackPress);
+    return () => sub.remove();
+  }, [currentUser, currentScreen, selectedCategory]);
 
   // Configure Google Sign-In
   useEffect(() => {
@@ -261,6 +325,7 @@ function UserAppContent() {
     setEntries([]);
     setCurrentScreen('category');
     setEntriesLoading(true);
+    triggerInterstitialIfReady(adConfig);
     try {
       const data = await userApi.getCategoryEntries(category.id);
       setEntries(Array.isArray(data) ? data : []);
@@ -350,21 +415,15 @@ function UserAppContent() {
   // ==========================================
   if (restoringSession) {
     return (
-      <SafeAreaView style={[styles.container, { backgroundColor: colors.surface }]}>
-        <StatusBar barStyle="dark-content" />
+      <SafeAreaView style={[styles.container, { backgroundColor: '#071A3E' }]}>
+        <StatusBar barStyle="light-content" />
         <View style={styles.centerCard}>
           <Image
-            source={require('./assets/icon.png')}
+            source={require('./assets/splash.png')}
             style={styles.splashLogo}
             resizeMode="contain"
           />
-          <Text style={[typography.h1, { color: colors.primary, marginBottom: 4 }]}>
-            MobiMatch
-          </Text>
-          <Text style={[styles.brandingSubtitle, { marginBottom: 24 }]}>
-            Mobimatch by jhankar mobile
-          </Text>
-          <ActivityIndicator size="small" color={colors.primary} />
+          <ActivityIndicator size="small" color="#38BDF8" style={{ marginTop: 16 }} />
         </View>
       </SafeAreaView>
     );
@@ -588,31 +647,41 @@ function UserAppContent() {
 
       {/* Top Header */}
       <View style={styles.header}>
-        <TouchableOpacity
-          style={{ flexDirection: 'row', alignItems: 'center' }}
-          onPress={() => {
-            setCurrentScreen('home');
-            setSelectedCategory(null);
-            setEntrySearch('');
-          }}
-        >
-          <Text style={[typography.h2, { color: colors.primary, fontWeight: '800' }]}>
-            MobiMatch
-          </Text>
-        </TouchableOpacity>
-
         {currentScreen !== 'home' ? (
           <TouchableOpacity
             style={styles.headerHomeBtn}
+            activeOpacity={0.75}
+            onPress={() => {
+              if (currentScreen === 'report_issue' && selectedCategory) {
+                setCurrentScreen('category');
+              } else {
+                setCurrentScreen('home');
+                setSelectedCategory(null);
+                setEntrySearch('');
+              }
+            }}
+          >
+            <Ionicons name="arrow-back" size={18} color={colors.primary} />
+            <Text style={styles.headerHomeBtnText}>
+              {currentScreen === 'report_issue' && selectedCategory ? 'Back' : 'Home'}
+            </Text>
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity
+            style={{ flexDirection: 'row', alignItems: 'center' }}
             onPress={() => {
               setCurrentScreen('home');
               setSelectedCategory(null);
               setEntrySearch('');
             }}
           >
-            <Text style={styles.headerHomeBtnText}>← Home</Text>
+            <Text style={[typography.h2, { color: colors.primary, fontWeight: '800' }]}>
+              MobiMatch
+            </Text>
           </TouchableOpacity>
-        ) : (
+        )}
+
+        {currentScreen === 'home' ? (
           <TouchableOpacity
             style={styles.profileHeaderBtn}
             onPress={() => setCurrentScreen('profile')}
@@ -626,11 +695,27 @@ function UserAppContent() {
               {currentUser.name?.split(' ')[0] || 'Profile'}
             </Text>
           </TouchableOpacity>
+        ) : (
+          <Text style={[typography.h3, { color: colors.textSecondary }]} numberOfLines={1}>
+            {currentScreen === 'profile'
+              ? 'My Profile'
+              : currentScreen === 'report_issue'
+                ? 'Report Issue'
+                : selectedCategory?.name || 'Category'}
+          </Text>
         )}
       </View>
 
       {/* Main Content */}
-      <ScrollView style={styles.content} keyboardShouldPersistTaps="handled">
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+      <ScrollView
+        style={styles.content}
+        contentContainerStyle={{ paddingBottom: 32 }}
+        keyboardShouldPersistTaps="handled"
+      >
         {/* Screen 1: Home Screen (Categories Browse + Category Name Search) */}
         {currentScreen === 'home' && (
           <View>
@@ -641,7 +726,7 @@ function UserAppContent() {
 
             {/* Search Categories Input */}
             <View style={styles.searchBarContainer}>
-              <Text style={styles.searchIcon}>🔍</Text>
+              <Ionicons name="search" size={18} color={colors.textMuted} style={{ marginRight: 8 }} />
               <TextInput
                 style={styles.searchInput}
                 placeholder="Search categories (e.g. Battery, Display)..."
@@ -654,18 +739,22 @@ function UserAppContent() {
                   onPress={() => setCategorySearch('')}
                   style={styles.clearBtn}
                 >
-                  <Text style={styles.clearBtnText}>✕</Text>
+                  <Ionicons name="close-circle" size={18} color={colors.textMuted} />
                 </TouchableOpacity>
               )}
             </View>
 
             {/* Home Advertisement Placement */}
-            <GoogleAdBanner placement="home" />
+            <GoogleAdBanner placement="home" slotIndex={0} />
 
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, marginBottom: 10 }}>
               <Text style={[typography.h3]}>Categories ({filteredCategories.length})</Text>
-              <TouchableOpacity onPress={loadCategories}>
-                <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700' }}>🔄 Refresh</Text>
+              <TouchableOpacity
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+                onPress={loadCategories}
+              >
+                <Ionicons name="refresh" size={14} color={colors.primary} />
+                <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700' }}>Refresh</Text>
               </TouchableOpacity>
             </View>
 
@@ -678,31 +767,48 @@ function UserAppContent() {
                 </Text>
               </View>
             ) : (
-              filteredCategories.map((cat) => (
-                <TouchableOpacity
-                  key={cat.id}
-                  style={styles.listItem}
-                  activeOpacity={0.75}
-                  onPress={() => openCategory(cat)}
-                >
-                  <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-                    <View style={styles.itemAvatar}>
-                      <Text style={styles.itemAvatarText}>📂</Text>
-                    </View>
-                    <View style={{ flex: 1, marginLeft: 12 }}>
-                      <Text style={{ fontWeight: '700', color: colors.textPrimary, fontSize: 15 }}>
-                        {cat.name}
-                      </Text>
-                      {cat.description ? (
-                        <Text style={[typography.caption, { marginTop: 2 }]} numberOfLines={1}>
-                          {cat.description}
-                        </Text>
-                      ) : null}
-                    </View>
-                  </View>
-                  <Text style={{ color: colors.primary, fontWeight: '700', fontSize: 16 }}>›</Text>
-                </TouchableOpacity>
-              ))
+              filteredCategories.map((cat, index) => {
+                const interval = Math.max(2, adConfig.listingAdInterval || 5);
+                const showInlineAd =
+                  adConfig.showInListings !== false &&
+                  (index + 1) % interval === 0 &&
+                  index < filteredCategories.length - 1;
+                return (
+                  <React.Fragment key={cat.id}>
+                    <TouchableOpacity
+                      style={styles.listItem}
+                      activeOpacity={0.75}
+                      onPress={() => openCategory(cat)}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                        <View style={styles.itemAvatar}>
+                          <Ionicons name="folder-open-outline" size={20} color={colors.primary} />
+                        </View>
+                        <View style={{ flex: 1, marginLeft: 12 }}>
+                          <HighlightedText
+                            text={cat.name}
+                            query={categorySearch}
+                            style={{ fontWeight: '700', color: colors.textPrimary, fontSize: 15 }}
+                          />
+                          {cat.description ? (
+                            <Text style={[typography.caption, { marginTop: 2 }]} numberOfLines={1}>
+                              {cat.description}
+                            </Text>
+                          ) : null}
+                        </View>
+                      </View>
+                      <Ionicons name="chevron-forward" size={18} color={colors.primary} />
+                    </TouchableOpacity>
+                    {showInlineAd && (
+                      <GoogleAdBanner
+                        placement="home"
+                        variant="large"
+                        slotIndex={Math.floor((index + 1) / interval)}
+                      />
+                    )}
+                  </React.Fragment>
+                );
+              })
             )}
           </View>
         )}
@@ -719,7 +825,7 @@ function UserAppContent() {
 
             {/* Search Entries ONLY within selected category */}
             <View style={styles.subSearchBar}>
-              <Text style={styles.subSearchIcon}>🔍</Text>
+              <Ionicons name="search" size={18} color={colors.textMuted} style={{ marginRight: 8 }} />
               <TextInput
                 style={styles.subSearchInput}
                 placeholder={`Search inside ${selectedCategory.name}...`}
@@ -729,13 +835,13 @@ function UserAppContent() {
               />
               {entrySearch.length > 0 && (
                 <TouchableOpacity onPress={() => setEntrySearch('')} style={styles.subClearBtn}>
-                  <Text style={styles.subClearBtnText}>✕</Text>
+                  <Ionicons name="close-circle" size={18} color={colors.textMuted} />
                 </TouchableOpacity>
               )}
             </View>
 
             {/* Category / Search Results Advertisement Placement (Never inside an entry) */}
-            <GoogleAdBanner placement={entrySearch.trim() ? 'results' : 'catalog'} />
+            <GoogleAdBanner placement={entrySearch.trim() ? 'results' : 'catalog'} slotIndex={0} />
 
             {entriesLoading ? (
               <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 28 }} />
@@ -752,50 +858,81 @@ function UserAppContent() {
                 <Text style={styles.filterCountText}>
                   Showing {filteredEntries.length} of {entries.length} entries
                 </Text>
-                {filteredEntries.map((entry) => {
+                {filteredEntries.map((entry, index) => {
                   const isCopied = copiedEntryId === entry.id;
-                  return (
-                    <View key={entry.id} style={styles.entryCard}>
-                      {/* Complete Original Plain-Text Entry */}
-                      <Text style={styles.entryContentText}>{entry.content}</Text>
-                      <View style={styles.entryActionsRow}>
-                        <TouchableOpacity
-                          style={[
-                            styles.copyEntryBtn,
-                            isCopied && styles.copyEntryBtnActive,
-                          ]}
-                          onPress={() => handleCopyEntry(entry)}
-                        >
-                          <Text
-                            style={[
-                              styles.copyEntryBtnText,
-                              isCopied && { color: colors.successText },
-                            ]}
-                          >
-                            {isCopied ? '✓ Copied' : '📋 Copy'}
-                          </Text>
-                        </TouchableOpacity>
+                  const interval = Math.max(2, adConfig.listingAdInterval || 5);
+                  const showInlineAd =
+                    adConfig.showInListings !== false &&
+                    (index + 1) % interval === 0 &&
+                    index < filteredEntries.length - 1;
 
-                        <TouchableOpacity
-                          style={styles.reportEntryBtn}
-                          onPress={() => {
-                            setReportEntryId(entry.id);
-                            setReportType('incorrect_information');
-                            setReportDescription('');
-                            setCurrentScreen('report_issue');
-                          }}
-                        >
-                          <Text style={styles.reportEntryBtnText}>⚠️ Report</Text>
-                        </TouchableOpacity>
+                  return (
+                    <React.Fragment key={entry.id}>
+                      <View style={styles.entryCard}>
+                        {/* Complete Original Plain-Text Entry with Highlighted Search Match */}
+                        <HighlightedText
+                          text={entry.content}
+                          query={entrySearch}
+                          style={styles.entryContentText}
+                        />
+                        <View style={styles.entryActionsRow}>
+                          <TouchableOpacity
+                            style={[
+                              styles.copyEntryBtn,
+                              isCopied && styles.copyEntryBtnActive,
+                            ]}
+                            onPress={() => handleCopyEntry(entry)}
+                          >
+                            <Ionicons
+                              name={isCopied ? 'checkmark-circle' : 'copy-outline'}
+                              size={15}
+                              color={isCopied ? colors.successText : colors.primary}
+                              style={{ marginRight: 5 }}
+                            />
+                            <Text
+                              style={[
+                                styles.copyEntryBtnText,
+                                isCopied && { color: colors.successText },
+                              ]}
+                            >
+                              {isCopied ? 'Copied' : 'Copy'}
+                            </Text>
+                          </TouchableOpacity>
+
+                          <TouchableOpacity
+                            style={styles.reportEntryBtn}
+                            onPress={() => {
+                              setReportEntryId(entry.id);
+                              setReportType('incorrect_information');
+                              setReportDescription('');
+                              setCurrentScreen('report_issue');
+                            }}
+                          >
+                            <Ionicons
+                              name="flag-outline"
+                              size={14}
+                              color={colors.textSecondary}
+                              style={{ marginRight: 4 }}
+                            />
+                            <Text style={styles.reportEntryBtnText}>Report</Text>
+                          </TouchableOpacity>
+                        </View>
                       </View>
-                    </View>
+                      {showInlineAd && (
+                        <GoogleAdBanner
+                          placement={entrySearch.trim() ? 'results' : 'catalog'}
+                          variant="large"
+                          slotIndex={Math.floor((index + 1) / interval)}
+                        />
+                      )}
+                    </React.Fragment>
                   );
                 })}
               </View>
             )}
 
             <TouchableOpacity
-              style={[styles.outlineBtn, { marginTop: 14 }]}
+              style={[styles.outlineBtn, { marginTop: 14, flexDirection: 'row', justifyContent: 'center', gap: 6 }]}
               onPress={() => {
                 setReportEntryId(null);
                 setReportType('missing_entry');
@@ -803,7 +940,8 @@ function UserAppContent() {
                 setCurrentScreen('report_issue');
               }}
             >
-              <Text style={styles.outlineBtnText}>⚠️ Report Missing or Wrong Entry</Text>
+              <Ionicons name="alert-circle-outline" size={16} color={colors.primary} />
+              <Text style={styles.outlineBtnText}>Report Missing or Wrong Entry</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -930,6 +1068,8 @@ function UserAppContent() {
                     <Text style={styles.label}>Shop / Business Name</Text>
                     <TextInput
                       style={styles.input}
+                      placeholder="e.g. Star Mobile Care"
+                      placeholderTextColor={colors.textMuted}
                       value={editShopName}
                       onChangeText={setEditShopName}
                     />
@@ -938,6 +1078,8 @@ function UserAppContent() {
                     <Text style={styles.label}>Phone Number</Text>
                     <TextInput
                       style={styles.input}
+                      placeholder="e.g. +91 9876543210"
+                      placeholderTextColor={colors.textMuted}
                       value={editPhone}
                       onChangeText={setEditPhone}
                       keyboardType="phone-pad"
@@ -947,6 +1089,8 @@ function UserAppContent() {
                     <Text style={styles.label}>City</Text>
                     <TextInput
                       style={styles.input}
+                      placeholder="e.g. Mumbai"
+                      placeholderTextColor={colors.textMuted}
                       value={editCity}
                       onChangeText={setEditCity}
                     />
@@ -1046,6 +1190,7 @@ function UserAppContent() {
 
         <View style={{ height: 40 }} />
       </ScrollView>
+      </KeyboardAvoidingView>
 
       {/* Footer Branding */}
       <View style={styles.appFooter}>
@@ -1059,31 +1204,6 @@ function UserAppContent() {
           </Text>
         </Text>
       </View>
-
-      {/* Bottom Navigation Bar (Hidden on Profile Screen) */}
-      {currentScreen !== 'profile' && (
-        <View style={styles.bottomNav}>
-          <TouchableOpacity
-            style={[styles.bottomNavItem, styles.bottomNavItemActive]}
-            onPress={() => {
-              setCurrentScreen('home');
-              setSelectedCategory(null);
-              setEntrySearch('');
-            }}
-          >
-            <Text style={[styles.bottomNavIcon, styles.bottomNavIconActive]}>🏠</Text>
-            <Text style={[styles.bottomNavLabel, styles.bottomNavLabelActive]}>Home</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.bottomNavItem}
-            onPress={() => setCurrentScreen('profile')}
-          >
-            <Text style={styles.bottomNavIcon}>👤</Text>
-            <Text style={styles.bottomNavLabel}>Profile</Text>
-          </TouchableOpacity>
-        </View>
-      )}
     </SafeAreaView>
   );
 }
@@ -1125,6 +1245,9 @@ const styles = StyleSheet.create({
   profileHeaderAvatarText: { color: '#fff', fontSize: 12, fontWeight: '700' },
   profileHeaderName: { fontSize: 13, fontWeight: '600', color: colors.textPrimary },
   headerHomeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     paddingVertical: 6,
     paddingHorizontal: 12,
     backgroundColor: colors.primaryLighter,
@@ -1133,6 +1256,11 @@ const styles = StyleSheet.create({
     borderColor: colors.primaryBorder,
   },
   headerHomeBtnText: { fontSize: 13, fontWeight: '700', color: colors.primary },
+  searchHighlight: {
+    backgroundColor: '#FEF08A',
+    color: '#0F172A',
+    fontWeight: '800',
+  },
   content: { flex: 1, padding: spacing.md },
   brandingSubtitle: { fontSize: 13, fontWeight: '700', color: colors.textSecondary, marginBottom: 12 },
   brandHeroHeader: { marginBottom: 12 },
@@ -1225,6 +1353,8 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   copyEntryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingVertical: 6,
     paddingHorizontal: 12,
     borderRadius: 6,
@@ -1238,6 +1368,8 @@ const styles = StyleSheet.create({
   },
   copyEntryBtnText: { fontSize: 12, fontWeight: '700', color: colors.primary },
   reportEntryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingVertical: 6,
     paddingHorizontal: 10,
     borderRadius: 6,

@@ -1,23 +1,82 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Linking, Image } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { ADMOB_CONFIG } from '../config/ads';
 import { userApi } from '../api/client';
 import { colors, fontWeights, borderRadius } from '../theme';
 
+// Safely load react-native-google-mobile-ads (present in EAS/native builds, absent in Expo Go)
+let MobileAdsModule: any = null;
+try {
+  MobileAdsModule = require('react-native-google-mobile-ads');
+} catch {
+  MobileAdsModule = null;
+}
+
+export interface AdConfigState {
+  adsEnabled: boolean;
+  adProvider: 'admob' | 'custom' | 'hybrid' | string;
+  admobAppId?: string;
+  admobBannerId?: string;
+  admobInterstitialId?: string;
+  admobRewardedId?: string;
+  showOnHome: boolean;
+  showOnResults: boolean;
+  showOnCatalog: boolean;
+  showInListings: boolean;
+  listingAdInterval: number;
+  bannerRefreshIntervalSec?: number;
+  customBanners: any[];
+}
+
 interface GoogleAdBannerProps {
   placement?: 'home' | 'results' | 'catalog' | 'modal';
+  variant?: 'banner' | 'large';
+  slotIndex?: number;
   style?: any;
 }
 
 // Module-level in-memory cache for ads configuration
-let cachedAdConfig: any = null;
+let cachedAdConfig: AdConfigState | null = null;
 let lastFetchTime = 0;
+let mobileAdsInitialized = false;
+let lastInterstitialShownAt = 0;
 const CACHE_TTL_MS = 60 * 1000; // 1 minute
+const INTERSTITIAL_COOLDOWN_MS = 3 * 60 * 1000; // 3 minutes minimum between interstitials
 
-export const GoogleAdBanner: React.FC<GoogleAdBannerProps> = React.memo(({ placement = 'home', style }) => {
-  const [adConfig, setAdConfig] = useState<any>(cachedAdConfig);
+const DEFAULT_AD_CONFIG: AdConfigState = {
+  adsEnabled: ADMOB_CONFIG.enabled,
+  adProvider: 'admob',
+  admobAppId: ADMOB_CONFIG.androidAppId,
+  admobBannerId: ADMOB_CONFIG.bannerAdUnitId,
+  admobInterstitialId: ADMOB_CONFIG.interstitialAdUnitId,
+  admobRewardedId: ADMOB_CONFIG.rewardedAdUnitId,
+  showOnHome: true,
+  showOnResults: true,
+  showOnCatalog: true,
+  showInListings: true,
+  listingAdInterval: 5,
+  bannerRefreshIntervalSec: 30,
+  customBanners: [],
+};
+
+export function initMobileAdsIfAvailable() {
+  if (mobileAdsInitialized || !MobileAdsModule?.default) return;
+  mobileAdsInitialized = true;
+  try {
+    MobileAdsModule.default()
+      .initialize()
+      .catch(() => {});
+  } catch {
+    // Ignore initialization errors in non-native environments
+  }
+}
+
+export function useAdConfig(): AdConfigState {
+  const [adConfig, setAdConfig] = useState<AdConfigState>(cachedAdConfig || DEFAULT_AD_CONFIG);
 
   useEffect(() => {
+    initMobileAdsIfAvailable();
     const now = Date.now();
     if (cachedAdConfig && now - lastFetchTime < CACHE_TTL_MS) {
       setAdConfig(cachedAdConfig);
@@ -28,135 +87,197 @@ export const GoogleAdBanner: React.FC<GoogleAdBannerProps> = React.memo(({ place
       .getAdConfig()
       .then((config) => {
         if (config) {
-          cachedAdConfig = config;
+          const normalized: AdConfigState = {
+            ...DEFAULT_AD_CONFIG,
+            ...config,
+          };
+          cachedAdConfig = normalized;
           lastFetchTime = Date.now();
-          setAdConfig(config);
+          setAdConfig(normalized);
         }
       })
       .catch(() => {
-        // Fallback to local default config if offline
         if (!cachedAdConfig) {
-          setAdConfig({
-            adsEnabled: ADMOB_CONFIG.enabled,
-            showOnHome: true,
-            showOnResults: true,
-            showOnCatalog: true,
-            admobBannerId: ADMOB_CONFIG.bannerAdUnitId,
-            customBanners: [],
-          });
+          setAdConfig(DEFAULT_AD_CONFIG);
         }
       });
   }, []);
 
-  // 1. Check Global Ads Switch
-  const isEnabled = adConfig ? adConfig.adsEnabled !== false : ADMOB_CONFIG.enabled;
-  if (!isEnabled) return null;
+  return adConfig;
+}
 
-  // 2. Check Placement Rules
-  if (adConfig) {
+export function triggerInterstitialIfReady(adConfig?: AdConfigState | null) {
+  if (!adConfig?.adsEnabled || adConfig.adProvider === 'custom') return;
+  if (!MobileAdsModule?.InterstitialAd || !MobileAdsModule?.AdEventType) return;
+
+  const now = Date.now();
+  if (now - lastInterstitialShownAt < INTERSTITIAL_COOLDOWN_MS) return;
+
+  const unitId = adConfig.admobInterstitialId || ADMOB_CONFIG.interstitialAdUnitId;
+  if (!unitId) return;
+
+  try {
+    const interstitial = MobileAdsModule.InterstitialAd.createForAdRequest(unitId, {
+      requestNonPersonalizedAdsOnly: false,
+    });
+    const unsubscribe = interstitial.addAdEventListener(
+      MobileAdsModule.AdEventType.LOADED,
+      () => {
+        lastInterstitialShownAt = Date.now();
+        interstitial.show().catch(() => {});
+        unsubscribe();
+      }
+    );
+    interstitial.load();
+  } catch {
+    // Gracefully skip if AdMob native module unavailable
+  }
+}
+
+export const GoogleAdBanner: React.FC<GoogleAdBannerProps> = React.memo(
+  ({ placement = 'home', variant = 'banner', slotIndex = 0, style }) => {
+    const adConfig = useAdConfig();
+    const [admobFailed, setAdmobFailed] = useState(false);
+    const recordedBannerIdRef = useRef<string | null>(null);
+
+    // 1. Check Global Ads Switch
+    if (!adConfig || adConfig.adsEnabled === false) return null;
+
+    // 2. Check Placement Rules
     if (placement === 'home' && adConfig.showOnHome === false) return null;
     if (placement === 'results' && adConfig.showOnResults === false) return null;
     if (placement === 'catalog' && adConfig.showOnCatalog === false) return null;
-  }
 
-  // 3. Check for Active House Banner for this placement
-  const activeCustomBanners: any[] = adConfig?.customBanners || [];
-  const matchingCustomBanner = activeCustomBanners.find(
-    (b: any) => b.isActive && (b.placement === 'all' || b.placement === placement)
-  );
-
-  if (matchingCustomBanner) {
-    return (
-      <View style={[styles.adContainer, styles.customBannerBorder, style]}>
-        <View style={styles.adHeader}>
-          <View style={[styles.adBadge, { backgroundColor: colors.promoBadgeBg }]}>
-            <Text style={[styles.adBadgeText, { color: colors.promoBadgeText }]}>PROMO</Text>
-          </View>
-          <Text style={styles.adMetaText}>Jhankar Mobile Official Partner</Text>
-        </View>
-
-        <TouchableOpacity
-          style={styles.adContentBox}
-          activeOpacity={0.85}
-          onPress={() => {
-            userApi.recordBannerClick(matchingCustomBanner.id).catch(() => {});
-            if (matchingCustomBanner.targetUrl) {
-              Linking.openURL(matchingCustomBanner.targetUrl).catch(() => {});
-            }
-          }}
-        >
-          {matchingCustomBanner.imageUrl ? (
-            <Image
-              source={{ uri: matchingCustomBanner.imageUrl }}
-              style={styles.customBannerImage}
-              resizeMode="cover"
-            />
-          ) : (
-            <View style={[styles.adIconBox, { backgroundColor: colors.promoBg, borderColor: colors.promoBorder }]}>
-              <Text style={{ fontSize: 20 }}>⭐</Text>
-            </View>
-          )}
-
-          <View style={{ flex: 1, marginLeft: 10 }}>
-            <Text style={styles.adHeadline} numberOfLines={1}>
-              {matchingCustomBanner.title}
-            </Text>
-            <Text style={styles.adDescription} numberOfLines={1}>
-              {matchingCustomBanner.description}
-            </Text>
-          </View>
-
-          <View style={[styles.adActionPill, { backgroundColor: colors.promoActionBg }]}>
-            <Text style={styles.adActionText}>Explore</Text>
-          </View>
-        </TouchableOpacity>
-      </View>
+    // 3. Matching Active House Banners
+    const activeCustomBanners: any[] = (adConfig.customBanners || []).filter(
+      (b: any) => b.isActive && (b.placement === 'all' || b.placement === placement)
     );
+
+    const matchingCustomBanner =
+      activeCustomBanners.length > 0
+        ? activeCustomBanners[slotIndex % activeCustomBanners.length]
+        : null;
+
+    const shouldShowCustom =
+      !!matchingCustomBanner &&
+      (adConfig.adProvider === 'custom' ||
+        (adConfig.adProvider === 'hybrid' && (slotIndex % 2 === 0 || admobFailed)) ||
+        (adConfig.adProvider === 'admob' && admobFailed));
+
+    // Record impression once per displayed custom banner
+    useEffect(() => {
+      if (shouldShowCustom && matchingCustomBanner?.id) {
+        if (recordedBannerIdRef.current !== matchingCustomBanner.id) {
+          recordedBannerIdRef.current = matchingCustomBanner.id;
+          userApi.recordBannerImpression(matchingCustomBanner.id).catch(() => {});
+        }
+      }
+    }, [shouldShowCustom, matchingCustomBanner?.id]);
+
+    if (shouldShowCustom && matchingCustomBanner) {
+      const isLarge = variant === 'large';
+      return (
+        <View style={[styles.adContainer, styles.customBannerBorder, style]}>
+          <View style={styles.adHeader}>
+            <View style={[styles.adBadge, { backgroundColor: colors.promoBadgeBg }]}>
+              <Text style={[styles.adBadgeText, { color: colors.promoBadgeText }]}>PROMO</Text>
+            </View>
+            <Text style={styles.adMetaText}>Sponsored Partner</Text>
+          </View>
+
+          <TouchableOpacity
+            style={[styles.adContentBox, isLarge && styles.adContentBoxLarge]}
+            activeOpacity={0.85}
+            onPress={() => {
+              userApi.recordBannerClick(matchingCustomBanner.id).catch(() => {});
+              if (matchingCustomBanner.targetUrl) {
+                Linking.openURL(matchingCustomBanner.targetUrl).catch(() => {});
+              }
+            }}
+          >
+            {matchingCustomBanner.imageUrl ? (
+              <Image
+                source={{ uri: matchingCustomBanner.imageUrl }}
+                style={isLarge ? styles.customBannerImageLarge : styles.customBannerImage}
+                resizeMode="cover"
+              />
+            ) : (
+              <View
+                style={[
+                  styles.adIconBox,
+                  isLarge && styles.adIconBoxLarge,
+                  { backgroundColor: colors.promoBg, borderColor: colors.promoBorder },
+                ]}
+              >
+                <Ionicons name="megaphone-outline" size={isLarge ? 28 : 20} color={colors.promoBadgeText} />
+              </View>
+            )}
+
+            <View style={{ flex: 1, marginLeft: 12 }}>
+              <Text style={[styles.adHeadline, isLarge && { fontSize: 15 }]} numberOfLines={isLarge ? 2 : 1}>
+                {matchingCustomBanner.title}
+              </Text>
+              <Text style={[styles.adDescription, isLarge && { fontSize: 13, marginTop: 4 }]} numberOfLines={isLarge ? 3 : 1}>
+                {matchingCustomBanner.description}
+              </Text>
+            </View>
+
+            <View style={[styles.adActionPill, { backgroundColor: colors.promoActionBg }]}>
+              <Text style={styles.adActionText}>Open</Text>
+            </View>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+
+    // 4. Real Google AdMob Banner (Native Build)
+    if (adConfig.adProvider === 'custom') return null;
+
+    const BannerAd = MobileAdsModule?.BannerAd;
+    const BannerAdSize = MobileAdsModule?.BannerAdSize;
+    const bannerId = adConfig.admobBannerId || ADMOB_CONFIG.bannerAdUnitId;
+
+    if (BannerAd && BannerAdSize && bannerId && !admobFailed) {
+      const adSize =
+        variant === 'large'
+          ? BannerAdSize.MEDIUM_RECTANGLE
+          : BannerAdSize.ANCHORED_ADAPTIVE_BANNER;
+
+      return (
+        <View style={[styles.admobWrapper, variant === 'large' && styles.admobLargeWrapper, style]}>
+          <BannerAd
+            unitId={bannerId}
+            size={adSize}
+            requestOptions={{ requestNonPersonalizedAdsOnly: false }}
+            onAdFailedToLoad={() => setAdmobFailed(true)}
+          />
+        </View>
+      );
+    }
+
+    // Graceful fallback if AdMob native SDK isn't loaded (e.g. Expo Go)
+    if (!matchingCustomBanner) return null;
+    return null;
   }
-
-  // 4. Default Google AdMob Banner View
-  const bannerId = adConfig?.admobBannerId || ADMOB_CONFIG.bannerAdUnitId;
-
-  return (
-    <View style={[styles.adContainer, style]}>
-      {/* Top Banner Tag */}
-      <View style={styles.adHeader}>
-        <View style={[styles.adBadge, { backgroundColor: colors.adBadgeBg }]}>
-          <Text style={[styles.adBadgeText, { color: colors.adBadgeText }]}>Ad</Text>
-        </View>
-        <Text style={styles.adMetaText}>
-          Google AdMob • {bannerId?.includes('3940256099942544') ? 'Test Unit (320x50)' : 'Sponsored'}
-        </Text>
-      </View>
-
-      {/* Ad Graphic & Headline Banner Box */}
-      <TouchableOpacity
-        style={styles.adContentBox}
-        activeOpacity={0.85}
-        onPress={() => {
-          Linking.openURL('https://google.com/admob').catch(() => {});
-        }}
-      >
-        <View style={styles.adIconBox}>
-          <Text style={{ fontSize: 20 }}>📢</Text>
-        </View>
-        <View style={{ flex: 1, marginLeft: 10 }}>
-          <Text style={styles.adHeadline} numberOfLines={1}>
-            Jhankar Mobile Spare Parts & Tools
-          </Text>
-          <Text style={styles.adDescription} numberOfLines={1}>
-            Best wholesale rates on OCA glass, combos & technician toolkits
-          </Text>
-        </View>
-        <View style={styles.adActionPill}>
-          <Text style={styles.adActionText}>Install / Open</Text>
-        </View>
-      </TouchableOpacity>
-    </View>
-  );
-});
+);
 
 const styles = StyleSheet.create({
+  admobWrapper: {
+    marginVertical: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 54,
+    backgroundColor: colors.surface,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    overflow: 'hidden',
+  },
+  admobLargeWrapper: {
+    marginVertical: 14,
+    paddingVertical: 8,
+    minHeight: 260,
+  },
   adContainer: {
     marginVertical: 10,
     backgroundColor: colors.surface,
@@ -177,13 +298,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.surfaceSubtle,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderBottomWidth: 1,
     borderBottomColor: colors.borderLight,
   },
   adBadge: {
-    paddingHorizontal: 5,
+    paddingHorizontal: 6,
     paddingVertical: 1,
     borderRadius: borderRadius.xs,
     marginRight: 6,
@@ -202,17 +323,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 10,
-    paddingHorizontal: 10,
-    minHeight: 56,
+    paddingHorizontal: 12,
+    minHeight: 58,
+  },
+  adContentBoxLarge: {
+    paddingVertical: 18,
+    paddingHorizontal: 14,
+    minHeight: 112,
   },
   customBannerImage: {
-    width: 38,
-    height: 38,
+    width: 42,
+    height: 42,
+    borderRadius: borderRadius.md,
+  },
+  customBannerImageLarge: {
+    width: 68,
+    height: 68,
     borderRadius: borderRadius.md,
   },
   adIconBox: {
-    width: 38,
-    height: 38,
+    width: 42,
+    height: 42,
     borderRadius: borderRadius.md,
     backgroundColor: colors.primaryLighter,
     justifyContent: 'center',
@@ -220,8 +351,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.primaryBorder,
   },
+  adIconBoxLarge: {
+    width: 64,
+    height: 64,
+  },
   adHeadline: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: fontWeights.bold,
     color: colors.textPrimary,
   },
@@ -232,14 +367,14 @@ const styles = StyleSheet.create({
   },
   adActionPill: {
     backgroundColor: colors.primary,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
+    paddingVertical: 7,
+    paddingHorizontal: 12,
     borderRadius: borderRadius.md,
-    marginLeft: 6,
+    marginLeft: 8,
   },
   adActionText: {
     color: colors.textInverse,
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: fontWeights.bold,
   },
 });
