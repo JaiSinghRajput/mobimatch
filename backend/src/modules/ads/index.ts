@@ -31,6 +31,7 @@ export const adsRoutes: FastifyPluginAsync = async (server) => {
         showOnCatalog: true,
         showInListings: true,
         listingAdInterval: 5,
+        inHouseSharePercent: 50,
         bannerRefreshIntervalSec: 30,
         customBanners: [],
       };
@@ -129,6 +130,7 @@ export const adsRoutes: FastifyPluginAsync = async (server) => {
         showOnCatalog?: boolean;
         showInListings?: boolean;
         listingAdInterval?: number;
+        inHouseSharePercent?: number;
         bannerRefreshIntervalSec?: number;
       };
     }>('/v1/admin/ads/settings', async (req, reply) => {
@@ -138,6 +140,9 @@ export const adsRoutes: FastifyPluginAsync = async (server) => {
         ...req.body,
         updatedAt: new Date(),
       };
+      if (typeof updateData.inHouseSharePercent === 'number') {
+        updateData.inHouseSharePercent = Math.max(0, Math.min(100, Math.round(updateData.inHouseSharePercent)));
+      }
 
       let updated;
       if (current.length === 0) {
@@ -173,9 +178,10 @@ export const adsRoutes: FastifyPluginAsync = async (server) => {
         targetUrl: string;
         placement?: string;
         isActive?: boolean;
+        weightPercent?: number;
       };
     }>('/v1/admin/ads/banners', async (req, reply) => {
-      const { title, description, imageUrl, targetUrl, placement, isActive } = req.body || {};
+      const { title, description, imageUrl, targetUrl, placement, isActive, weightPercent } = req.body || {};
       if (!title?.trim() || !description?.trim() || !targetUrl?.trim()) {
         return reply.status(400).send({
           error: {
@@ -185,6 +191,11 @@ export const adsRoutes: FastifyPluginAsync = async (server) => {
           },
         });
       }
+
+      const normalizedWeight =
+        typeof weightPercent === 'number'
+          ? Math.max(0, Math.min(100, Math.round(weightPercent)))
+          : 100;
 
       const db = getDb();
       const [banner] = await db
@@ -196,6 +207,7 @@ export const adsRoutes: FastifyPluginAsync = async (server) => {
           targetUrl: targetUrl.trim(),
           placement: placement || 'all',
           isActive: isActive !== undefined ? isActive : true,
+          weightPercent: normalizedWeight,
         })
         .returning();
 
@@ -213,15 +225,20 @@ export const adsRoutes: FastifyPluginAsync = async (server) => {
         targetUrl?: string;
         placement?: string;
         isActive?: boolean;
+        weightPercent?: number;
       };
     }>('/v1/admin/ads/banners/:id', async (req, reply) => {
       const db = getDb();
+      const patchData: Record<string, any> = {
+        ...req.body,
+        updatedAt: new Date(),
+      };
+      if (typeof patchData.weightPercent === 'number') {
+        patchData.weightPercent = Math.max(0, Math.min(100, Math.round(patchData.weightPercent)));
+      }
       const [updated] = await db
         .update(customBanners)
-        .set({
-          ...req.body,
-          updatedAt: new Date(),
-        })
+        .set(patchData)
         .where(eq(customBanners.id, req.params.id))
         .returning();
 

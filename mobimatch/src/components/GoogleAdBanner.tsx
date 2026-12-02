@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Linking, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ADMOB_CONFIG } from '../config/ads';
@@ -25,6 +25,7 @@ export interface AdConfigState {
   showOnCatalog: boolean;
   showInListings: boolean;
   listingAdInterval: number;
+  inHouseSharePercent: number;
   bannerRefreshIntervalSec?: number;
   customBanners: any[];
 }
@@ -56,6 +57,7 @@ const DEFAULT_AD_CONFIG: AdConfigState = {
   showOnCatalog: true,
   showInListings: true,
   listingAdInterval: 5,
+  inHouseSharePercent: 50,
   bannerRefreshIntervalSec: 30,
   customBanners: [],
 };
@@ -134,6 +136,18 @@ export function triggerInterstitialIfReady(adConfig?: AdConfigState | null) {
   }
 }
 
+function pickWeightedBanner(banners: any[]): any | null {
+  const eligible = banners.filter((b) => (b.weightPercent ?? 100) > 0);
+  if (eligible.length === 0) return null;
+  const totalWeight = eligible.reduce((sum, b) => sum + Math.max(1, b.weightPercent ?? 100), 0);
+  let roll = Math.random() * totalWeight;
+  for (const b of eligible) {
+    roll -= Math.max(1, b.weightPercent ?? 100);
+    if (roll <= 0) return b;
+  }
+  return eligible[eligible.length - 1];
+}
+
 export const GoogleAdBanner: React.FC<GoogleAdBannerProps> = React.memo(
   ({ placement = 'home', variant = 'banner', slotIndex = 0, style }) => {
     const adConfig = useAdConfig();
@@ -141,28 +155,47 @@ export const GoogleAdBanner: React.FC<GoogleAdBannerProps> = React.memo(
     const recordedBannerIdRef = useRef<string | null>(null);
 
     // 1. Check Global Ads Switch
-    if (!adConfig || adConfig.adsEnabled === false) return null;
+    const isPlacementEnabled =
+      adConfig &&
+      adConfig.adsEnabled !== false &&
+      !(placement === 'home' && adConfig.showOnHome === false) &&
+      !(placement === 'results' && adConfig.showOnResults === false) &&
+      !(placement === 'catalog' && adConfig.showOnCatalog === false);
 
-    // 2. Check Placement Rules
-    if (placement === 'home' && adConfig.showOnHome === false) return null;
-    if (placement === 'results' && adConfig.showOnResults === false) return null;
-    if (placement === 'catalog' && adConfig.showOnCatalog === false) return null;
-
-    // 3. Matching Active House Banners
-    const activeCustomBanners: any[] = (adConfig.customBanners || []).filter(
-      (b: any) => b.isActive && (b.placement === 'all' || b.placement === placement)
+    // 2. Matching Active House Banners
+    const activeCustomBanners: any[] = (adConfig?.customBanners || []).filter(
+      (b: any) =>
+        b.isActive &&
+        (b.placement === 'all' || b.placement === placement) &&
+        (b.weightPercent ?? 100) > 0
     );
 
-    const matchingCustomBanner =
-      activeCustomBanners.length > 0
-        ? activeCustomBanners[slotIndex % activeCustomBanners.length]
-        : null;
+    const bannerSignature = activeCustomBanners
+      .map((b) => `${b.id}:${b.weightPercent ?? 100}`)
+      .join('|');
 
+    // 3. Roll once per mount/config/slotIndex using Hybrid % split + weighted campaign selection
+    const { preferCustom, selectedBanner } = useMemo(() => {
+      if (activeCustomBanners.length === 0) {
+        return { preferCustom: false, selectedBanner: null };
+      }
+      const picked = pickWeightedBanner(activeCustomBanners);
+      if (adConfig.adProvider === 'custom') {
+        return { preferCustom: true, selectedBanner: picked };
+      }
+      if (adConfig.adProvider === 'hybrid') {
+        const share = Math.max(0, Math.min(100, adConfig.inHouseSharePercent ?? 50));
+        const showInHouse = share > 0 && (share === 100 || Math.random() * 100 < share);
+        return { preferCustom: showInHouse, selectedBanner: picked };
+      }
+      return { preferCustom: false, selectedBanner: picked };
+    }, [adConfig.adProvider, adConfig.inHouseSharePercent, placement, slotIndex, bannerSignature]);
+
+    const matchingCustomBanner = selectedBanner;
     const shouldShowCustom =
+      !!isPlacementEnabled &&
       !!matchingCustomBanner &&
-      (adConfig.adProvider === 'custom' ||
-        (adConfig.adProvider === 'hybrid' && (slotIndex % 2 === 0 || admobFailed)) ||
-        (adConfig.adProvider === 'admob' && admobFailed));
+      (preferCustom || admobFailed);
 
     // Record impression once per displayed custom banner
     useEffect(() => {
@@ -173,6 +206,8 @@ export const GoogleAdBanner: React.FC<GoogleAdBannerProps> = React.memo(
         }
       }
     }, [shouldShowCustom, matchingCustomBanner?.id]);
+
+    if (!isPlacementEnabled) return null;
 
     if (shouldShowCustom && matchingCustomBanner) {
       const isLarge = variant === 'large';

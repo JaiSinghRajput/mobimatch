@@ -102,6 +102,7 @@ function AdminAppContent() {
     showOnCatalog: true,
     showInListings: true,
     listingAdInterval: 5,
+    inHouseSharePercent: 50,
     bannerRefreshIntervalSec: 30,
   });
   const [customBannersList, setCustomBannersList] = useState<any[]>([]);
@@ -113,6 +114,7 @@ function AdminAppContent() {
   const [bannerDescInput, setBannerDescInput] = useState('');
   const [bannerImageInput, setBannerImageInput] = useState('');
   const [bannerTargetInput, setBannerTargetInput] = useState('');
+  const [bannerWeightInput, setBannerWeightInput] = useState('100');
   const [bannerPlacementSelect, setBannerPlacementSelect] = useState<
     'all' | 'home' | 'results' | 'catalog'
   >('all');
@@ -426,6 +428,7 @@ function AdminAppContent() {
     setBannerDescInput(banner.description || '');
     setBannerTargetInput(banner.targetUrl || '');
     setBannerImageInput(banner.imageUrl || '');
+    setBannerWeightInput(String(banner.weightPercent ?? 100));
     setBannerPlacementSelect((banner.placement as any) || 'all');
   };
 
@@ -435,6 +438,7 @@ function AdminAppContent() {
     setBannerDescInput('');
     setBannerImageInput('');
     setBannerTargetInput('');
+    setBannerWeightInput('100');
     setBannerPlacementSelect('all');
   };
 
@@ -443,6 +447,11 @@ function AdminAppContent() {
       Alert.alert('Required Fields', 'Please fill in banner title, description, and target URL.');
       return;
     }
+    const parsedWeight = parseInt(bannerWeightInput.trim(), 10);
+    const weightPercent = Number.isNaN(parsedWeight)
+      ? 100
+      : Math.max(0, Math.min(100, parsedWeight));
+
     setCreatingBanner(true);
     try {
       const payload = {
@@ -451,6 +460,7 @@ function AdminAppContent() {
         imageUrl: bannerImageInput.trim() || null,
         targetUrl: bannerTargetInput.trim(),
         placement: bannerPlacementSelect,
+        weightPercent,
       };
       if (editingBannerId) {
         await adminApi.updateCustomBanner(editingBannerId, payload);
@@ -1712,6 +1722,71 @@ function AdminAppContent() {
                 ))}
               </View>
 
+              {adSettingsData.adProvider === 'hybrid' && (() => {
+                const inHousePct = Math.max(0, Math.min(100, adSettingsData.inHouseSharePercent ?? 50));
+                const googlePct = 100 - inHousePct;
+                return (
+                  <View style={{ marginTop: 14, padding: 12, backgroundColor: colors.surfaceSubtle, borderRadius: 10, borderWidth: 1, borderColor: colors.border }}>
+                    <Text style={styles.adFieldLabel}>Ad Traffic Split (Out of 100%)</Text>
+                    <Text style={[typography.caption, { marginBottom: 8 }]}>
+                      In-House: <Text style={{ fontWeight: '800', color: colors.primary }}>{inHousePct}%</Text> • Google AdMob (Auto): <Text style={{ fontWeight: '800', color: colors.success }}>{googlePct}%</Text>
+                    </Text>
+
+                    {/* Visual Split Bar */}
+                    <View style={{ flexDirection: 'row', height: 10, borderRadius: 6, overflow: 'hidden', backgroundColor: colors.border, marginBottom: 10 }}>
+                      <View style={{ width: `${inHousePct}%`, backgroundColor: colors.primary }} />
+                      <View style={{ width: `${googlePct}%`, backgroundColor: '#10B981' }} />
+                    </View>
+
+                    {/* Quick Presets */}
+                    <View style={styles.adPlacementRow}>
+                      {[20, 30, 50, 70, 80].map((pct) => (
+                        <TouchableOpacity
+                          key={pct}
+                          style={[
+                            styles.adScreenPill,
+                            inHousePct === pct && styles.adScreenPillActive,
+                          ]}
+                          onPress={() =>
+                            setAdSettingsData((prev: any) => ({ ...prev, inHouseSharePercent: pct }))
+                          }
+                        >
+                          <Text
+                            style={[
+                              styles.adScreenPillText,
+                              inHousePct === pct && styles.adScreenPillTextActive,
+                            ]}
+                          >
+                            {pct}% House / {100 - pct}% Google
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+
+                    {/* Fine Control Input */}
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 }}>
+                      <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textSecondary }}>
+                        Custom In-House %:
+                      </Text>
+                      <TextInput
+                        style={[styles.input, { width: 80, paddingVertical: 6, textAlign: 'center' }]}
+                        keyboardType="numeric"
+                        placeholder="0-100"
+                        placeholderTextColor={colors.textMuted}
+                        value={String(inHousePct)}
+                        onChangeText={(val) => {
+                          const num = parseInt(val.replace(/[^0-9]/g, ''), 10);
+                          setAdSettingsData((prev: any) => ({
+                            ...prev,
+                            inHouseSharePercent: Number.isNaN(num) ? 0 : Math.min(100, num),
+                          }));
+                        }}
+                      />
+                    </View>
+                  </View>
+                );
+              })()}
+
               <Text style={[styles.adFieldLabel, { marginTop: 14 }]}>Screen Placements</Text>
               <View style={styles.adPlacementRow}>
                 {[
@@ -1946,6 +2021,17 @@ function AdminAppContent() {
                     placeholderTextColor={colors.textMuted}
                     autoCapitalize="none"
                   />
+                  <Text style={[styles.adFieldLabel, { marginTop: 10 }]}>
+                    Campaign Visibility Weight (0–100)
+                  </Text>
+                  <TextInput
+                    style={styles.input}
+                    value={bannerWeightInput}
+                    onChangeText={(val) => setBannerWeightInput(val.replace(/[^0-9]/g, ''))}
+                    placeholder="e.g. 50 (relative share among active in-house campaigns)"
+                    placeholderTextColor={colors.textMuted}
+                    keyboardType="numeric"
+                  />
                   <Text style={[styles.adFieldLabel, { marginTop: 10 }]}>Target Placement</Text>
                   <View style={styles.adPlacementRow}>
                     {[
@@ -2003,7 +2089,25 @@ function AdminAppContent() {
                   </View>
                 </View>
 
-                {customBannersList.map((banner) => (
+                {(() => {
+                  const activePoolWeight = customBannersList
+                    .filter((b) => b.isActive && (b.weightPercent ?? 100) > 0)
+                    .reduce((sum, b) => sum + Math.max(1, b.weightPercent ?? 100), 0);
+                  const inHousePoolPct =
+                    adSettingsData.adProvider === 'custom'
+                      ? 100
+                      : adSettingsData.adProvider === 'admob'
+                        ? 0
+                        : Math.max(0, Math.min(100, adSettingsData.inHouseSharePercent ?? 50));
+
+                  return customBannersList.map((banner) => {
+                    const weight = banner.weightPercent ?? 100;
+                    const poolShare =
+                      banner.isActive && activePoolWeight > 0 && weight > 0
+                        ? Math.round((weight / activePoolWeight) * 100)
+                        : 0;
+                    const overallShare = Math.round((poolShare * inHousePoolPct) / 100);
+                    return (
                   <View key={banner.id} style={styles.adBannerItem}>
                     <View style={{ flex: 1, marginRight: 10 }}>
                       <Text style={{ fontWeight: '800', color: colors.textPrimary, fontSize: 14 }}>
@@ -2017,6 +2121,9 @@ function AdminAppContent() {
                       </Text>
                       <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 4 }}>
                         👁️ {banner.impressionCount ?? 0} views • 👆 {banner.clickCount ?? 0} clicks
+                      </Text>
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: colors.primary, marginTop: 3 }}>
+                        ⚖️ Weight: {weight} • {poolShare}% of In-House ({overallShare}% overall app traffic)
                       </Text>
                     </View>
                     <View style={{ alignItems: 'flex-end', gap: 6 }}>
@@ -2051,7 +2158,9 @@ function AdminAppContent() {
                       </TouchableOpacity>
                     </View>
                   </View>
-                ))}
+                    );
+                  });
+                })()}
               </View>
             )}
 

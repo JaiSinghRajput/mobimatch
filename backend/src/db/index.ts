@@ -228,12 +228,14 @@ export async function runMigrations(): Promise<void> {
           show_on_catalog BOOLEAN NOT NULL DEFAULT TRUE,
           show_in_listings BOOLEAN NOT NULL DEFAULT TRUE,
           listing_ad_interval INTEGER NOT NULL DEFAULT 5,
+          in_house_share_percent INTEGER NOT NULL DEFAULT 50,
           banner_refresh_interval_sec INTEGER NOT NULL DEFAULT 30,
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
 
       ALTER TABLE ad_settings ADD COLUMN IF NOT EXISTS show_in_listings BOOLEAN NOT NULL DEFAULT TRUE;
       ALTER TABLE ad_settings ADD COLUMN IF NOT EXISTS listing_ad_interval INTEGER NOT NULL DEFAULT 5;
+      ALTER TABLE ad_settings ADD COLUMN IF NOT EXISTS in_house_share_percent INTEGER NOT NULL DEFAULT 50;
 
       CREATE TABLE IF NOT EXISTS custom_banners (
           id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -243,11 +245,14 @@ export async function runMigrations(): Promise<void> {
           target_url TEXT NOT NULL,
           placement TEXT NOT NULL DEFAULT 'all',
           is_active BOOLEAN NOT NULL DEFAULT TRUE,
+          weight_percent INTEGER NOT NULL DEFAULT 100,
           click_count INTEGER NOT NULL DEFAULT 0,
           impression_count INTEGER NOT NULL DEFAULT 0,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+
+      ALTER TABLE custom_banners ADD COLUMN IF NOT EXISTS weight_percent INTEGER NOT NULL DEFAULT 100;
     `);
 
     const adSettingsCheck = await client.query('SELECT id FROM ad_settings LIMIT 1');

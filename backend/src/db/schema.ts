@@ -149,6 +149,7 @@ export const adSettings = pgTable('ad_settings', {
   showOnCatalog: boolean('show_on_catalog').default(true).notNull(),
   showInListings: boolean('show_in_listings').default(true).notNull(),
   listingAdInterval: integer('listing_ad_interval').default(5).notNull(),
+  inHouseSharePercent: integer('in_house_share_percent').default(50).notNull(),
   bannerRefreshIntervalSec: integer('banner_refresh_interval_sec').default(30).notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
@@ -162,6 +163,7 @@ export const customBanners = pgTable('custom_banners', {
   targetUrl: text('target_url').notNull(),
   placement: text('placement').default('all').notNull(),
   isActive: boolean('is_active').default(true).notNull(),
+  weightPercent: integer('weight_percent').default(100).notNull(),
   clickCount: integer('click_count').default(0).notNull(),
   impressionCount: integer('impression_count').default(0).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
