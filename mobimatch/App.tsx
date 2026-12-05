@@ -19,12 +19,16 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import * as SplashScreen from 'expo-splash-screen';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  GoogleSignin,
-  statusCodes,
-  isSuccessResponse,
-  isErrorWithCode,
-} from '@react-native-google-signin/google-signin';
+let GoogleSigninModule: any = null;
+try {
+  GoogleSigninModule = require('@react-native-google-signin/google-signin');
+} catch {
+  GoogleSigninModule = null;
+}
+const GoogleSignin = GoogleSigninModule?.GoogleSignin;
+const statusCodes = GoogleSigninModule?.statusCodes || {};
+const isSuccessResponse = GoogleSigninModule?.isSuccessResponse || (() => false);
+const isErrorWithCode = GoogleSigninModule?.isErrorWithCode || (() => false);
 import { userApi } from './src/api/client';
 import { colors, spacing, typography } from './src/theme';
 import {
@@ -169,10 +173,12 @@ function UserAppContent() {
 
   // Configure Google Sign-In
   useEffect(() => {
-    GoogleSignin.configure({
-      webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || undefined,
-      offlineAccess: false,
-    });
+    if (GoogleSignin?.configure) {
+      GoogleSignin.configure({
+        webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || undefined,
+        offlineAccess: false,
+      });
+    }
   }, []);
 
   // Preload active categories when authenticated
@@ -187,6 +193,13 @@ function UserAppContent() {
 
   // Auth Handler (Native Google Sign-In)
   const handleSignIn = async () => {
+    if (!GoogleSignin) {
+      Alert.alert(
+        'Native Build Required',
+        'Google Sign-In is not available in Expo Go. Please use Demo Login or install the EAS native APK build.'
+      );
+      return;
+    }
     const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
     if (!webClientId) {
       Alert.alert(
@@ -296,7 +309,7 @@ function UserAppContent() {
             setLoading(true);
             try {
               await userApi.deleteAccount();
-              await GoogleSignin.signOut().catch(() => {});
+              await GoogleSignin?.signOut?.().catch(() => {});
               setCurrentUser(null);
               Alert.alert('Account Deleted', 'Your account has been permanently deleted.');
             } catch (err: any) {
@@ -1149,7 +1162,7 @@ function UserAppContent() {
                 style={[styles.button, { backgroundColor: colors.border, marginBottom: 10 }]}
                 onPress={async () => {
                   await userApi.logout();
-                  await GoogleSignin.signOut().catch(() => {});
+                  await GoogleSignin?.signOut?.().catch(() => {});
                   setCurrentUser(null);
                   setCurrentScreen('home');
                 }}
@@ -1163,7 +1176,7 @@ function UserAppContent() {
                 style={[styles.button, { backgroundColor: colors.border, marginBottom: 14 }]}
                 onPress={async () => {
                   await userApi.logoutAll();
-                  await GoogleSignin.signOut().catch(() => {});
+                  await GoogleSignin?.signOut?.().catch(() => {});
                   setCurrentUser(null);
                   setCurrentScreen('home');
                 }}

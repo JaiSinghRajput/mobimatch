@@ -18,12 +18,16 @@ import {
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as SplashScreen from 'expo-splash-screen';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  GoogleSignin,
-  statusCodes,
-  isSuccessResponse,
-  isErrorWithCode,
-} from '@react-native-google-signin/google-signin';
+let GoogleSigninModule: any = null;
+try {
+  GoogleSigninModule = require('@react-native-google-signin/google-signin');
+} catch {
+  GoogleSigninModule = null;
+}
+const GoogleSignin = GoogleSigninModule?.GoogleSignin;
+const statusCodes = GoogleSigninModule?.statusCodes || {};
+const isSuccessResponse = GoogleSigninModule?.isSuccessResponse || (() => false);
+const isErrorWithCode = GoogleSigninModule?.isErrorWithCode || (() => false);
 import { adminApi } from './src/api/client';
 import { colors, spacing, typography } from './src/theme';
 import { AppConfigResponse, splitMultilineEntries } from '@mobimatch/api-contracts';
@@ -202,10 +206,12 @@ function AdminAppContent() {
 
   // Configure Google Sign-In
   useEffect(() => {
-    GoogleSignin.configure({
-      webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || undefined,
-      offlineAccess: false,
-    });
+    if (GoogleSignin?.configure) {
+      GoogleSignin.configure({
+        webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || undefined,
+        offlineAccess: false,
+      });
+    }
   }, []);
 
   // Fetch Tab Data
@@ -220,6 +226,13 @@ function AdminAppContent() {
 
   // Auth Handler (Native Google Sign-In)
   const handleSignIn = async () => {
+    if (!GoogleSignin) {
+      Alert.alert(
+        'Native Build Required',
+        'Google Sign-In is not available in Expo Go. Please use Demo Login or install the EAS native APK build.'
+      );
+      return;
+    }
     const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
     if (!webClientId) {
       Alert.alert(
@@ -275,7 +288,7 @@ function AdminAppContent() {
 
   const handleSignOut = async () => {
     await adminApi.logout();
-    await GoogleSignin.signOut().catch(() => {});
+    await GoogleSignin?.signOut?.().catch(() => {});
     setCurrentUser(null);
     setSelectedCategory(null);
   };
@@ -587,7 +600,7 @@ function AdminAppContent() {
           <TouchableOpacity
             style={[styles.button, { backgroundColor: colors.primary }]}
             onPress={async () => {
-              await GoogleSignin.signOut().catch(() => {});
+              await GoogleSignin?.signOut?.().catch(() => {});
               setDeniedEmail(null);
               setIsAllowlisted(true);
             }}
