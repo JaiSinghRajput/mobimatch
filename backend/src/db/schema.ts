@@ -92,7 +92,32 @@ export const categories = pgTable(
   })
 );
 
-// 5. Category Entries Table (Plain-Text Entries Owned by a Single Category)
+// 4B. Optional Subcategories Table (Composite unique key on categoryId + normalizedName)
+export const subcategories = pgTable(
+  'subcategories',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    categoryId: uuid('category_id')
+      .notNull()
+      .references(() => categories.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    normalizedName: text('normalized_name').notNull(),
+    description: text('description'),
+    isActive: boolean('is_active').default(true).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+    deactivatedAt: timestamp('deactivated_at', { withTimezone: true }),
+  },
+  (table) => ({
+    subcatCatNormIdx: uniqueIndex('subcategories_cat_normalized_name_idx').on(
+      table.categoryId,
+      table.normalizedName
+    ),
+    subcatActiveIdx: index('subcategories_cat_active_idx').on(table.categoryId, table.isActive),
+  })
+);
+
+// 5. Category Entries Table (Plain-Text Entries Owned by a Category, optionally inside a Subcategory)
 export const categoryEntries = pgTable(
   'category_entries',
   {
@@ -100,6 +125,9 @@ export const categoryEntries = pgTable(
     categoryId: uuid('category_id')
       .notNull()
       .references(() => categories.id, { onDelete: 'cascade' }),
+    subcategoryId: uuid('subcategory_id').references(() => subcategories.id, {
+      onDelete: 'cascade',
+    }),
     content: text('content').notNull(),
     isActive: boolean('is_active').default(true).notNull(),
     displayOrder: integer('display_order').default(0).notNull(),
@@ -109,6 +137,11 @@ export const categoryEntries = pgTable(
   (table) => ({
     categoryOrderIdx: index('category_entries_cat_active_order_idx').on(
       table.categoryId,
+      table.isActive,
+      table.displayOrder
+    ),
+    subcategoryOrderIdx: index('category_entries_subcat_active_order_idx').on(
+      table.subcategoryId,
       table.isActive,
       table.displayOrder
     ),

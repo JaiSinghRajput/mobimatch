@@ -73,7 +73,17 @@ function AdminAppContent() {
   const [editingCategoryName, setEditingCategoryName] = useState('');
   const [editingCategoryDesc, setEditingCategoryDesc] = useState('');
 
-  // Category Entries State (for selected category)
+  // Optional Subcategories State (for selected category)
+  const [subcategories, setSubcategories] = useState<any[]>([]);
+  const [selectedSubcategory, setSelectedSubcategory] = useState<any | null>(null);
+  const [showCreateSubcategoryForm, setShowCreateSubcategoryForm] = useState(false);
+  const [newSubcategoryName, setNewSubcategoryName] = useState('');
+  const [newSubcategoryDesc, setNewSubcategoryDesc] = useState('');
+  const [editingSubcategoryId, setEditingSubcategoryId] = useState<string | null>(null);
+  const [editingSubcategoryName, setEditingSubcategoryName] = useState('');
+  const [editingSubcategoryDesc, setEditingSubcategoryDesc] = useState('');
+
+  // Category Entries State (for selected category or subcategory)
   const [selectedCategory, setSelectedCategory] = useState<any | null>(null);
   const [entries, setEntries] = useState<any[]>([]);
   const [showAddEntriesForm, setShowAddEntriesForm] = useState(false);
@@ -188,8 +198,16 @@ function AdminAppContent() {
         setSidebarOpen(false);
         return true;
       }
+      if (activeTab === 'categories' && selectedSubcategory) {
+        setSelectedSubcategory(null);
+        setEditingEntryId(null);
+        setShowAddEntriesForm(false);
+        if (selectedCategory) loadEntries(selectedCategory.id, 'none');
+        return true;
+      }
       if (activeTab === 'categories' && selectedCategory) {
         setSelectedCategory(null);
+        setSelectedSubcategory(null);
         setEditingEntryId(null);
         setShowAddEntriesForm(false);
         return true;
@@ -202,7 +220,7 @@ function AdminAppContent() {
     };
     const sub = BackHandler.addEventListener('hardwareBackPress', onBackPress);
     return () => sub.remove();
-  }, [currentUser, sidebarOpen, activeTab, selectedCategory]);
+  }, [currentUser, sidebarOpen, activeTab, selectedCategory, selectedSubcategory]);
 
   // Configure Google Sign-In
   useEffect(() => {
@@ -303,9 +321,18 @@ function AdminAppContent() {
     }
   };
 
-  const loadEntries = async (categoryId: string) => {
+  const loadSubcategories = async (categoryId: string) => {
     try {
-      const data = await adminApi.getCategoryEntries(categoryId);
+      const data = await adminApi.getSubcategories(categoryId);
+      setSubcategories(Array.isArray(data) ? data : []);
+    } catch (e: any) {
+      console.warn('Failed to load subcategories:', e.message);
+    }
+  };
+
+  const loadEntries = async (categoryId: string, subcategoryId?: string) => {
+    try {
+      const data = await adminApi.getCategoryEntries(categoryId, subcategoryId);
       setEntries(Array.isArray(data) ? data : []);
     } catch (e: any) {
       Alert.alert('Error', e.message || 'Failed to load entries');
@@ -375,10 +402,18 @@ function AdminAppContent() {
 
     setLoading(true);
     try {
-      const res = await adminApi.createCategoryEntries(selectedCategory.id, multilineInput);
+      const res = await adminApi.createCategoryEntries(
+        selectedCategory.id,
+        multilineInput,
+        selectedSubcategory?.id || null
+      );
       setMultilineInput('');
       setShowEntryReview(false);
-      await loadEntries(selectedCategory.id);
+      setShowAddEntriesForm(false);
+      await loadEntries(selectedCategory.id, selectedSubcategory ? selectedSubcategory.id : 'none');
+      if (selectedSubcategory) {
+        await loadSubcategories(selectedCategory.id);
+      }
       loadCategories();
       const skippedMsg =
         res.skippedDuplicatesCount > 0
@@ -404,7 +439,7 @@ function AdminAppContent() {
         adminApi.updateCategoryEntry(current.id, { displayOrder: swap.displayOrder }),
         adminApi.updateCategoryEntry(swap.id, { displayOrder: current.displayOrder }),
       ]);
-      loadEntries(selectedCategory.id);
+      loadEntries(selectedCategory.id, selectedSubcategory ? selectedSubcategory.id : 'none');
     } catch (e: any) {
       Alert.alert('Reorder Error', e.message || 'Failed to reorder entry');
     }
@@ -1050,7 +1085,7 @@ function AdminAppContent() {
                             </Text>
                           ) : null}
                           <Text style={[typography.caption, { marginTop: 4 }]}>
-                            {c.entryCount ?? 0} entries • Status:{' '}
+                            {c.subcategoryCount ?? 0} subcategories • {c.entryCount ?? 0} entries • Status:{' '}
                             <Text style={{ fontWeight: '700', color: c.isActive ? colors.success : colors.error }}>
                               {c.isActive ? 'Active' : 'Deactivated'}
                             </Text>
@@ -1063,14 +1098,18 @@ function AdminAppContent() {
                           style={[styles.smallBtn, { backgroundColor: colors.primaryLighter, flex: 1 }]}
                           onPress={() => {
                             setSelectedCategory(c);
+                            setSelectedSubcategory(null);
+                            setShowCreateSubcategoryForm(false);
+                            setShowAddEntriesForm(false);
                             setEntrySearchQuery('');
                             setMultilineInput('');
                             setShowEntryReview(false);
-                            loadEntries(c.id);
+                            loadSubcategories(c.id);
+                            loadEntries(c.id, 'none');
                           }}
                         >
                           <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700', textAlign: 'center' }}>
-                            📋 Manage Entries ({c.entryCount ?? 0})
+                            📋 Manage ({c.subcategoryCount ?? 0} sub • {c.entryCount ?? 0})
                           </Text>
                         </TouchableOpacity>
 
@@ -1122,21 +1161,32 @@ function AdminAppContent() {
           </View>
         )}
 
-        {/* 1B. Category Entries View (Inside Selected Category) */}
+        {/* 1B. Category / Subcategory Entries View (Inside Selected Category) */}
         {activeTab === 'categories' && selectedCategory && (
           <View>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <TouchableOpacity
                 style={[styles.backBtn, { marginBottom: 0, flexDirection: 'row', alignItems: 'center', gap: 4 }]}
                 onPress={() => {
-                  setSelectedCategory(null);
-                  setEditingEntryId(null);
-                  setShowAddEntriesForm(false);
-                  loadCategories();
+                  if (selectedSubcategory) {
+                    setSelectedSubcategory(null);
+                    setEditingEntryId(null);
+                    setShowAddEntriesForm(false);
+                    setEntrySearchQuery('');
+                    loadEntries(selectedCategory.id, 'none');
+                  } else {
+                    setSelectedCategory(null);
+                    setSelectedSubcategory(null);
+                    setEditingEntryId(null);
+                    setShowAddEntriesForm(false);
+                    loadCategories();
+                  }
                 }}
               >
                 <Ionicons name="arrow-back" size={16} color={colors.primary} />
-                <Text style={{ color: colors.primary, fontWeight: '700' }}>Back to Categories</Text>
+                <Text style={{ color: colors.primary, fontWeight: '700' }}>
+                  {selectedSubcategory ? `Back to ${selectedCategory.name}` : 'Back to Categories'}
+                </Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -1169,13 +1219,249 @@ function AdminAppContent() {
               </TouchableOpacity>
             </View>
 
-            <Text style={[typography.h2, { marginBottom: 4 }]}>{selectedCategory.name}</Text>
+            <Text style={[typography.h2, { marginBottom: 4 }]}>
+              {selectedSubcategory
+                ? `${selectedCategory.name} › ${selectedSubcategory.name}`
+                : selectedCategory.name}
+            </Text>
             <Text style={[typography.bodySecondary, { marginBottom: 12 }]}>
-              Each non-empty line is saved as one independent plain-text entry.
+              {selectedSubcategory
+                ? 'Entries inside this subcategory are stored verbatim as plain text.'
+                : 'Optionally organize with subcategories below, or add direct entries to this category.'}
             </Text>
 
+            {/* Optional Subcategories Section (shown at category level) */}
+            {!selectedSubcategory && (
+              <View style={{ marginBottom: 14 }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <Text style={[typography.h3]}>
+                    Subcategories ({subcategories.length})
+                  </Text>
+                  <TouchableOpacity
+                    style={[
+                      styles.smallBtn,
+                      {
+                        backgroundColor: showCreateSubcategoryForm ? colors.surfaceSubtle : colors.primaryLighter,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 4,
+                        paddingHorizontal: 10,
+                      },
+                    ]}
+                    onPress={() => setShowCreateSubcategoryForm(!showCreateSubcategoryForm)}
+                  >
+                    <Ionicons
+                      name={showCreateSubcategoryForm ? 'close' : 'folder-open-outline'}
+                      size={14}
+                      color={colors.primary}
+                    />
+                    <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700' }}>
+                      {showCreateSubcategoryForm ? 'Close' : '+ New Subcategory'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                {showCreateSubcategoryForm && (
+                  <View style={styles.card}>
+                    <Text style={styles.label}>Create Optional Subcategory</Text>
+                    <TextInput
+                      style={[styles.input, { marginBottom: 8 }]}
+                      placeholder="Subcategory Name (e.g. Original, OEM, Redmi)"
+                      placeholderTextColor={colors.textMuted}
+                      value={newSubcategoryName}
+                      onChangeText={setNewSubcategoryName}
+                    />
+                    <TextInput
+                      style={[styles.input, { marginBottom: 10 }]}
+                      placeholder="Optional Description"
+                      placeholderTextColor={colors.textMuted}
+                      value={newSubcategoryDesc}
+                      onChangeText={setNewSubcategoryDesc}
+                    />
+                    <TouchableOpacity
+                      style={[styles.button, { backgroundColor: colors.primary }]}
+                      onPress={async () => {
+                        const trimmed = newSubcategoryName.trim();
+                        if (!trimmed) {
+                          Alert.alert('Required', 'Please enter a subcategory name.');
+                          return;
+                        }
+                        try {
+                          await adminApi.createSubcategory(
+                            selectedCategory.id,
+                            trimmed,
+                            newSubcategoryDesc.trim() || null
+                          );
+                          setNewSubcategoryName('');
+                          setNewSubcategoryDesc('');
+                          setShowCreateSubcategoryForm(false);
+                          loadSubcategories(selectedCategory.id);
+                          loadCategories();
+                        } catch (e: any) {
+                          Alert.alert('Error', e.message || 'Cannot create subcategory');
+                        }
+                      }}
+                    >
+                      <Text style={[typography.button, { color: '#fff' }]}>Create Subcategory</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+
+                {subcategories.map((sub) => {
+                  const isEditingSub = editingSubcategoryId === sub.id;
+                  return (
+                    <View key={sub.id} style={styles.card}>
+                      {isEditingSub ? (
+                        <View>
+                          <Text style={styles.label}>Edit Subcategory</Text>
+                          <TextInput
+                            style={[styles.input, { marginBottom: 8 }]}
+                            value={editingSubcategoryName}
+                            onChangeText={setEditingSubcategoryName}
+                            placeholder="Subcategory name"
+                            placeholderTextColor={colors.textMuted}
+                          />
+                          <TextInput
+                            style={[styles.input, { marginBottom: 10 }]}
+                            value={editingSubcategoryDesc}
+                            onChangeText={setEditingSubcategoryDesc}
+                            placeholder="Optional description"
+                            placeholderTextColor={colors.textMuted}
+                          />
+                          <View style={{ flexDirection: 'row', gap: 8 }}>
+                            <TouchableOpacity
+                              style={[styles.smallBtn, { backgroundColor: colors.primary, flex: 1 }]}
+                              onPress={async () => {
+                                if (!editingSubcategoryName.trim()) return;
+                                try {
+                                  await adminApi.updateSubcategory(sub.id, {
+                                    name: editingSubcategoryName.trim(),
+                                    description: editingSubcategoryDesc.trim() || null,
+                                  });
+                                  setEditingSubcategoryId(null);
+                                  loadSubcategories(selectedCategory.id);
+                                } catch (e: any) {
+                                  Alert.alert('Error', e.message || 'Cannot update subcategory');
+                                }
+                              }}
+                            >
+                              <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700', textAlign: 'center' }}>
+                                Save
+                              </Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={[styles.smallBtn, { backgroundColor: colors.surfaceSubtle, flex: 1 }]}
+                              onPress={() => setEditingSubcategoryId(null)}
+                            >
+                              <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '600', textAlign: 'center' }}>
+                                Cancel
+                              </Text>
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+                      ) : (
+                        <View>
+                          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <View style={{ flex: 1, marginRight: 8 }}>
+                              <Text style={{ fontWeight: '800', fontSize: 14, color: colors.textPrimary }}>
+                                {sub.name}
+                              </Text>
+                              {sub.description ? (
+                                <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 2 }}>
+                                  {sub.description}
+                                </Text>
+                              ) : null}
+                              <Text style={[typography.caption, { marginTop: 3 }]}>
+                                {sub.entryCount ?? 0} entries •{' '}
+                                <Text style={{ fontWeight: '700', color: sub.isActive ? colors.success : colors.error }}>
+                                  {sub.isActive ? 'Active' : 'Paused'}
+                                </Text>
+                              </Text>
+                            </View>
+                          </View>
+
+                          <View style={{ flexDirection: 'row', gap: 6, marginTop: 8 }}>
+                            <TouchableOpacity
+                              style={[styles.smallBtn, { backgroundColor: colors.primaryLighter, flex: 1 }]}
+                              onPress={() => {
+                                setSelectedSubcategory(sub);
+                                setShowAddEntriesForm(false);
+                                setEntrySearchQuery('');
+                                setMultilineInput('');
+                                setShowEntryReview(false);
+                                loadEntries(selectedCategory.id, sub.id);
+                              }}
+                            >
+                              <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700', textAlign: 'center' }}>
+                                Open Entries ({sub.entryCount ?? 0})
+                              </Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={[styles.iconActionBtn, { backgroundColor: colors.surfaceSubtle }]}
+                              onPress={() => {
+                                setEditingSubcategoryId(sub.id);
+                                setEditingSubcategoryName(sub.name);
+                                setEditingSubcategoryDesc(sub.description || '');
+                              }}
+                            >
+                              <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textPrimary }}>✏️</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={[
+                                styles.smallBtn,
+                                { backgroundColor: sub.isActive ? colors.errorBg : colors.successBg },
+                              ]}
+                              onPress={async () => {
+                                try {
+                                  if (sub.isActive) {
+                                    await adminApi.deactivateSubcategory(sub.id);
+                                  } else {
+                                    await adminApi.activateSubcategory(sub.id);
+                                  }
+                                  loadSubcategories(selectedCategory.id);
+                                } catch (e: any) {
+                                  Alert.alert('Error', e.message || 'Cannot update subcategory');
+                                }
+                              }}
+                            >
+                              <Text style={{ color: sub.isActive ? colors.error : colors.success, fontSize: 11, fontWeight: '700' }}>
+                                {sub.isActive ? 'Pause' : 'Enable'}
+                              </Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={[styles.smallBtn, { backgroundColor: colors.errorBg }]}
+                              onPress={() => {
+                                Alert.alert(
+                                  'Delete Subcategory',
+                                  `Delete "${sub.name}" and all its entries?`,
+                                  [
+                                    { text: 'Cancel', style: 'cancel' },
+                                    {
+                                      text: 'Delete',
+                                      style: 'destructive',
+                                      onPress: async () => {
+                                        await adminApi.deleteSubcategory(sub.id);
+                                        loadSubcategories(selectedCategory.id);
+                                        loadCategories();
+                                      },
+                                    },
+                                  ]
+                                );
+                              }}
+                            >
+                              <Text style={{ color: colors.error, fontSize: 11, fontWeight: '700' }}>🗑️</Text>
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+
             {/* Collapsible Multiline Entry Creator */}
-            {(showAddEntriesForm || entries.length === 0) && (
+            {(showAddEntriesForm || (entries.length === 0 && (selectedSubcategory !== null || subcategories.length === 0))) && (
               <View style={styles.card}>
                 <Text style={styles.label}>Add Plain-Text Entries (One Per Line)</Text>
                 <TextInput
@@ -1289,7 +1575,7 @@ function AdminAppContent() {
                                   content: editingEntryContent.trim(),
                                 });
                                 setEditingEntryId(null);
-                                loadEntries(selectedCategory.id);
+                                loadEntries(selectedCategory.id, selectedSubcategory ? selectedSubcategory.id : 'none');
                               } catch (e: any) {
                                 Alert.alert('Error', e.message || 'Cannot update entry');
                               }
@@ -1366,7 +1652,7 @@ function AdminAppContent() {
                                   onPress: async () => {
                                     try {
                                       await adminApi.deleteCategoryEntry(entry.id);
-                                      loadEntries(selectedCategory.id);
+                                      loadEntries(selectedCategory.id, selectedSubcategory ? selectedSubcategory.id : 'none');
                                       loadCategories();
                                     } catch (e: any) {
                                       Alert.alert('Error', e.message || 'Cannot delete entry');
@@ -1391,7 +1677,7 @@ function AdminAppContent() {
                                 } else {
                                   await adminApi.activateCategoryEntry(entry.id);
                                 }
-                                loadEntries(selectedCategory.id);
+                                loadEntries(selectedCategory.id, selectedSubcategory ? selectedSubcategory.id : 'none');
                               } catch (e: any) {
                                 Alert.alert('Error', e.message || 'Cannot update entry');
                               }

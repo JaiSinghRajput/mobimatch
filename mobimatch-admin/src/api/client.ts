@@ -171,15 +171,58 @@ class AdminApiClient {
     return this.request(`/v1/admin/categories/${id}/activate`, { method: 'POST' });
   }
 
-  // Category Entries (Plain-Text)
-  async getCategoryEntries(categoryId: string): Promise<any[]> {
-    return this.request(`/v1/admin/categories/${categoryId}/entries`);
+  // Optional Subcategories (Scoped per Category)
+  async getSubcategories(categoryId: string): Promise<any[]> {
+    return this.request(`/v1/admin/categories/${categoryId}/subcategories`);
   }
 
-  async createCategoryEntries(categoryId: string, text: string): Promise<any> {
+  async createSubcategory(
+    categoryId: string,
+    name: string,
+    description?: string | null
+  ): Promise<any> {
+    return this.request(`/v1/admin/categories/${categoryId}/subcategories`, {
+      method: 'POST',
+      body: JSON.stringify({ name, description }),
+    });
+  }
+
+  async updateSubcategory(
+    id: string,
+    data: { name?: string; description?: string | null }
+  ): Promise<any> {
+    return this.request(`/v1/admin/subcategories/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async deactivateSubcategory(id: string): Promise<any> {
+    return this.request(`/v1/admin/subcategories/${id}/deactivate`, { method: 'POST' });
+  }
+
+  async activateSubcategory(id: string): Promise<any> {
+    return this.request(`/v1/admin/subcategories/${id}/activate`, { method: 'POST' });
+  }
+
+  async deleteSubcategory(id: string): Promise<any> {
+    return this.request(`/v1/admin/subcategories/${id}`, { method: 'DELETE' });
+  }
+
+  // Category & Subcategory Entries (Plain-Text)
+  async getCategoryEntries(categoryId: string, subcategoryId?: string): Promise<any[]> {
+    const qs = subcategoryId ? `?subcategoryId=${encodeURIComponent(subcategoryId)}` : '';
+    return this.request(`/v1/admin/categories/${categoryId}/entries${qs}`);
+  }
+
+  async createCategoryEntries(
+    categoryId: string,
+    text: string,
+    subcategoryId?: string | null
+  ): Promise<any> {
     return this.request(`/v1/admin/categories/${categoryId}/entries`, {
       method: 'POST',
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, subcategoryId: subcategoryId ?? null }),
     });
   }
 

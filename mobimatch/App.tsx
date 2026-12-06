@@ -38,6 +38,7 @@ import {
 } from './src/components/GoogleAdBanner';
 import {
   Category,
+  Subcategory,
   CategoryEntry,
   AppConfigResponse,
   IssueReportType,
@@ -118,8 +119,10 @@ function UserAppContent() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [categorySearch, setCategorySearch] = useState('');
 
-  // Category Screen: Selected Category & Scoped Plain-Text Entries
+  // Category Screen: Selected Category, Optional Subcategories & Scoped Plain-Text Entries
   const [selectedCategory, setSelectedCategory] = useState<Category | null>(null);
+  const [subcategories, setSubcategories] = useState<Subcategory[]>([]);
+  const [selectedSubcategory, setSelectedSubcategory] = useState<Subcategory | null>(null);
   const [entries, setEntries] = useState<CategoryEntry[]>([]);
   const [entriesLoading, setEntriesLoading] = useState<boolean>(false);
   const [entrySearch, setEntrySearch] = useState('');
@@ -159,9 +162,22 @@ function UserAppContent() {
         setCurrentScreen(selectedCategory ? 'category' : 'home');
         return true;
       }
+      if (currentScreen === 'category' && selectedSubcategory && selectedCategory) {
+        setSelectedSubcategory(null);
+        setEntrySearch('');
+        setEntriesLoading(true);
+        userApi
+          .getCategoryEntries(selectedCategory.id, undefined, 'none')
+          .then((data) => setEntries(Array.isArray(data) ? data : []))
+          .catch(() => {})
+          .finally(() => setEntriesLoading(false));
+        return true;
+      }
       if (currentScreen === 'category' || currentScreen === 'profile') {
         setCurrentScreen('home');
         setSelectedCategory(null);
+        setSelectedSubcategory(null);
+        setSubcategories([]);
         setEntrySearch('');
         return true;
       }
@@ -169,7 +185,7 @@ function UserAppContent() {
     };
     const sub = BackHandler.addEventListener('hardwareBackPress', onBackPress);
     return () => sub.remove();
-  }, [currentUser, currentScreen, selectedCategory]);
+  }, [currentUser, currentScreen, selectedCategory, selectedSubcategory]);
 
   // Configure Google Sign-In
   useEffect(() => {
@@ -334,13 +350,35 @@ function UserAppContent() {
 
   const openCategory = async (category: Category) => {
     setSelectedCategory(category);
+    setSelectedSubcategory(null);
+    setSubcategories([]);
     setEntrySearch('');
     setEntries([]);
     setCurrentScreen('category');
     setEntriesLoading(true);
     triggerInterstitialIfReady(adConfig);
     try {
-      const data = await userApi.getCategoryEntries(category.id);
+      const [subsData, directEntriesData] = await Promise.all([
+        userApi.getCategorySubcategories(category.id),
+        userApi.getCategoryEntries(category.id, undefined, 'none'),
+      ]);
+      setSubcategories(Array.isArray(subsData) ? subsData : []);
+      setEntries(Array.isArray(directEntriesData) ? directEntriesData : []);
+    } catch (err: any) {
+      Alert.alert('Error', err.message || 'Failed to load category');
+    } finally {
+      setEntriesLoading(false);
+    }
+  };
+
+  const openSubcategory = async (sub: Subcategory) => {
+    if (!selectedCategory) return;
+    setSelectedSubcategory(sub);
+    setEntrySearch('');
+    setEntries([]);
+    setEntriesLoading(true);
+    try {
+      const data = await userApi.getCategoryEntries(selectedCategory.id, undefined, sub.id);
       setEntries(Array.isArray(data) ? data : []);
     } catch (err: any) {
       Alert.alert('Error', err.message || 'Failed to load entries');
@@ -370,7 +408,15 @@ function UserAppContent() {
     return sorted.filter((c) => c.name.toLowerCase().includes(q));
   }, [categories, categorySearch]);
 
-  // Category-Scoped Entry Filtering (Category Screen searches ONLY entries in selected category)
+  // Alphabetical Subcategory Filtering (inside selected Category)
+  const filteredSubcategories = useMemo(() => {
+    const q = entrySearch.trim().toLowerCase();
+    const sorted = [...subcategories].sort((a, b) => a.name.localeCompare(b.name));
+    if (!q) return sorted;
+    return sorted.filter((s) => s.name.toLowerCase().includes(q));
+  }, [subcategories, entrySearch]);
+
+  // Category-Scoped Entry Filtering (Category Screen searches ONLY entries in selected category/subcategory)
   const filteredEntries = useMemo(() => {
     const q = entrySearch.trim().toLowerCase();
     if (!q) return entries;
@@ -667,16 +713,31 @@ function UserAppContent() {
             onPress={() => {
               if (currentScreen === 'report_issue' && selectedCategory) {
                 setCurrentScreen('category');
+              } else if (currentScreen === 'category' && selectedSubcategory && selectedCategory) {
+                setSelectedSubcategory(null);
+                setEntrySearch('');
+                setEntriesLoading(true);
+                userApi
+                  .getCategoryEntries(selectedCategory.id, undefined, 'none')
+                  .then((data) => setEntries(Array.isArray(data) ? data : []))
+                  .catch(() => {})
+                  .finally(() => setEntriesLoading(false));
               } else {
                 setCurrentScreen('home');
                 setSelectedCategory(null);
+                setSelectedSubcategory(null);
+                setSubcategories([]);
                 setEntrySearch('');
               }
             }}
           >
             <Ionicons name="arrow-back" size={18} color={colors.primary} />
             <Text style={styles.headerHomeBtnText}>
-              {currentScreen === 'report_issue' && selectedCategory ? 'Back' : 'Home'}
+              {currentScreen === 'report_issue' && selectedCategory
+                ? 'Back'
+                : currentScreen === 'category' && selectedSubcategory
+                  ? selectedCategory?.name || 'Back'
+                  : 'Home'}
             </Text>
           </TouchableOpacity>
         ) : (
@@ -826,22 +887,30 @@ function UserAppContent() {
           </View>
         )}
 
-        {/* Screen 2: Dedicated Category Screen (Category-Scoped Plain-Text Entry Search) */}
+        {/* Screen 2: Dedicated Category / Subcategory Screen */}
         {currentScreen === 'category' && selectedCategory && (
           <View>
-            <Text style={[typography.h1, { marginBottom: 4 }]}>{selectedCategory.name}</Text>
-            {selectedCategory.description ? (
+            <Text style={[typography.h1, { marginBottom: 4 }]}>
+              {selectedSubcategory
+                ? `${selectedCategory.name} › ${selectedSubcategory.name}`
+                : selectedCategory.name}
+            </Text>
+            {(selectedSubcategory?.description || selectedCategory.description) ? (
               <Text style={[typography.bodySecondary, { marginBottom: 12 }]}>
-                {selectedCategory.description}
+                {selectedSubcategory ? selectedSubcategory.description : selectedCategory.description}
               </Text>
             ) : null}
 
-            {/* Search Entries ONLY within selected category */}
+            {/* Search Subcategories / Entries within selected scope */}
             <View style={styles.subSearchBar}>
               <Ionicons name="search" size={18} color={colors.textMuted} style={{ marginRight: 8 }} />
               <TextInput
                 style={styles.subSearchInput}
-                placeholder={`Search inside ${selectedCategory.name}...`}
+                placeholder={
+                  selectedSubcategory
+                    ? `Search inside ${selectedSubcategory.name}...`
+                    : `Search inside ${selectedCategory.name}...`
+                }
                 placeholderTextColor={colors.textMuted}
                 value={entrySearch}
                 onChangeText={setEntrySearch}
@@ -856,17 +925,59 @@ function UserAppContent() {
             {/* Category / Search Results Advertisement Placement (Never inside an entry) */}
             <GoogleAdBanner placement={entrySearch.trim() ? 'results' : 'catalog'} slotIndex={0} />
 
+            {/* Optional Subcategories List (when at category level and subcategories exist) */}
+            {!selectedSubcategory && subcategories.length > 0 && (
+              <View style={{ marginBottom: 12 }}>
+                <Text style={[typography.h3, { marginBottom: 8 }]}>
+                  Subcategories ({filteredSubcategories.length})
+                </Text>
+                {filteredSubcategories.length === 0 ? (
+                  <View style={styles.noFilterBox}>
+                    <Text style={styles.noFilterText}>No matching subcategories found.</Text>
+                  </View>
+                ) : (
+                  filteredSubcategories.map((sub) => (
+                    <TouchableOpacity
+                      key={sub.id}
+                      style={styles.listItem}
+                      activeOpacity={0.75}
+                      onPress={() => openSubcategory(sub)}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                        <View style={styles.itemAvatar}>
+                          <Ionicons name="layers-outline" size={18} color={colors.primary} />
+                        </View>
+                        <View style={{ flex: 1, marginLeft: 12 }}>
+                          <HighlightedText
+                            text={sub.name}
+                            query={entrySearch}
+                            style={{ fontWeight: '700', color: colors.textPrimary, fontSize: 15 }}
+                          />
+                          {sub.description ? (
+                            <Text style={[typography.caption, { marginTop: 2 }]} numberOfLines={1}>
+                              {sub.description}
+                            </Text>
+                          ) : null}
+                        </View>
+                      </View>
+                      <Ionicons name="chevron-forward" size={18} color={colors.primary} />
+                    </TouchableOpacity>
+                  ))
+                )}
+              </View>
+            )}
+
             {entriesLoading ? (
               <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 28 }} />
-            ) : entries.length === 0 ? (
+            ) : entries.length === 0 && (selectedSubcategory !== null || subcategories.length === 0) ? (
               <View style={styles.noFilterBox}>
                 <Text style={styles.noFilterText}>No entries available in this category.</Text>
               </View>
-            ) : filteredEntries.length === 0 ? (
+            ) : entries.length > 0 && filteredEntries.length === 0 && (selectedSubcategory !== null || subcategories.length === 0) ? (
               <View style={styles.noFilterBox}>
                 <Text style={styles.noFilterText}>No matching entries found.</Text>
               </View>
-            ) : (
+            ) : entries.length > 0 ? (
               <View>
                 <Text style={styles.filterCountText}>
                   Showing {filteredEntries.length} of {entries.length} entries
@@ -942,7 +1053,7 @@ function UserAppContent() {
                   );
                 })}
               </View>
-            )}
+            ) : null}
 
             <TouchableOpacity
               style={[styles.outlineBtn, { marginTop: 14, flexDirection: 'row', justifyContent: 'center', gap: 6 }]}

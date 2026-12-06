@@ -84,11 +84,38 @@ export const CategorySchema = z.object({
   description: z.string().nullable().optional(),
   isActive: z.boolean(),
   entryCount: z.number().int().optional(),
+  subcategoryCount: z.number().int().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
   deactivatedAt: z.string().nullable().optional(),
 });
 export type Category = z.infer<typeof CategorySchema>;
+
+export const SubcategorySchema = z.object({
+  id: z.string().uuid(),
+  categoryId: z.string().uuid(),
+  name: z.string(),
+  normalizedName: z.string(),
+  description: z.string().nullable().optional(),
+  isActive: z.boolean(),
+  entryCount: z.number().int().optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  deactivatedAt: z.string().nullable().optional(),
+});
+export type Subcategory = z.infer<typeof SubcategorySchema>;
+
+export const CreateSubcategoryRequestSchema = z.object({
+  name: z.string().trim().min(1, 'Subcategory name is required').max(120),
+  description: z.string().trim().max(500).nullable().optional(),
+});
+export type CreateSubcategoryRequest = z.infer<typeof CreateSubcategoryRequestSchema>;
+
+export const UpdateSubcategoryRequestSchema = z.object({
+  name: z.string().trim().min(1, 'Subcategory name is required').max(120).optional(),
+  description: z.string().trim().max(500).nullable().optional(),
+});
+export type UpdateSubcategoryRequest = z.infer<typeof UpdateSubcategoryRequestSchema>;
 
 export const CreateCategoryRequestSchema = z.object({
   name: z.string().trim().min(1, 'Category name is required').max(120),
@@ -105,6 +132,7 @@ export type UpdateCategoryRequest = z.infer<typeof UpdateCategoryRequestSchema>;
 export const CategoryEntrySchema = z.object({
   id: z.string().uuid(),
   categoryId: z.string().uuid(),
+  subcategoryId: z.string().uuid().nullable().optional(),
   content: z.string(),
   isActive: z.boolean(),
   displayOrder: z.number().int(),
@@ -115,11 +143,13 @@ export type CategoryEntry = z.infer<typeof CategoryEntrySchema>;
 
 export const CreateCategoryEntriesRequestSchema = z.object({
   text: z.string().min(1, 'Entry text is required'),
+  subcategoryId: z.string().uuid().nullable().optional(),
 });
 export type CreateCategoryEntriesRequest = z.infer<typeof CreateCategoryEntriesRequestSchema>;
 
 export const UpdateCategoryEntryRequestSchema = z.object({
   content: z.string().trim().min(1, 'Entry content cannot be empty').max(1000).optional(),
+  subcategoryId: z.string().uuid().nullable().optional(),
   isActive: z.boolean().optional(),
   displayOrder: z.number().int().optional(),
 });

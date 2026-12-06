@@ -453,4 +453,71 @@ describe('MobiMatch Category-Centric Backend API Test Suite', () => {
       }
     });
   });
+
+  // ==========================================
+  // 8. Optional Subcategories (Composite Unique Key)
+  // ==========================================
+  describe('Optional Subcategories', () => {
+    it('allows same subcategory name across different categories, rejects duplicate in same category, and scopes entries', async () => {
+      const catARes = await request
+        .post('/v1/admin/categories')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ name: 'Charging Flex' });
+      expect(catARes.status).toBe(201);
+      const catAId = catARes.body.id;
+
+      const catBRes = await request
+        .post('/v1/admin/categories')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ name: 'Speaker' });
+      expect(catBRes.status).toBe(201);
+      const catBId = catBRes.body.id;
+
+      // Same subcategory name "Original" in two different categories succeeds
+      const subARes = await request
+        .post(`/v1/admin/categories/${catAId}/subcategories`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ name: 'Original' });
+      expect(subARes.status).toBe(201);
+      const subAId = subARes.body.id;
+
+      const subBRes = await request
+        .post(`/v1/admin/categories/${catBId}/subcategories`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ name: 'Original' });
+      expect(subBRes.status).toBe(201);
+
+      // Duplicate "Original" in the SAME category returns 409
+      const dupRes = await request
+        .post(`/v1/admin/categories/${catAId}/subcategories`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ name: 'original' });
+      expect(dupRes.status).toBe(409);
+
+      // Add subcategory entry vs direct entry
+      await request
+        .post(`/v1/admin/categories/${catAId}/entries`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ text: 'CF-ORIG-1 = Redmi Note 10', subcategoryId: subAId });
+
+      await request
+        .post(`/v1/admin/categories/${catAId}/entries`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ text: 'CF-DIRECT-1 = Universal Flex' });
+
+      const subEntriesRes = await request.get(
+        `/v1/categories/${catAId}/entries?subcategoryId=${subAId}`
+      );
+      expect(subEntriesRes.status).toBe(200);
+      expect(subEntriesRes.body).toHaveLength(1);
+      expect(subEntriesRes.body[0].content).toBe('CF-ORIG-1 = Redmi Note 10');
+
+      const directEntriesRes = await request.get(
+        `/v1/categories/${catAId}/entries?subcategoryId=none`
+      );
+      expect(directEntriesRes.status).toBe(200);
+      expect(directEntriesRes.body).toHaveLength(1);
+      expect(directEntriesRes.body[0].content).toBe('CF-DIRECT-1 = Universal Flex');
+    });
+  });
 });

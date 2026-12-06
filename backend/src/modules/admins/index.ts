@@ -9,6 +9,11 @@ import {
   createCategory,
   updateCategory,
   setCategoryActiveStatus,
+  getSubcategoriesByCategoryAdmin,
+  createSubcategoryAdmin,
+  updateSubcategoryAdmin,
+  setSubcategoryActiveStatus,
+  deleteSubcategoryAdmin,
   getEntriesByCategoryAdmin,
   createEntriesAdmin,
   updateEntryAdmin,
@@ -19,6 +24,8 @@ import {
   AddAdminAllowlistRequestSchema,
   CreateCategoryRequestSchema,
   UpdateCategoryRequestSchema,
+  CreateSubcategoryRequestSchema,
+  UpdateSubcategoryRequestSchema,
   CreateCategoryEntriesRequestSchema,
   UpdateCategoryEntryRequestSchema,
   UpdateIssueReportStatusRequestSchema,
@@ -148,12 +155,104 @@ export const adminRoutes: FastifyPluginAsync = async (server: FastifyInstance) =
   );
 
   // ==========================================
-  // Category Entry Management (Plain-Text)
+  // Subcategory Management (Optional per Category)
   // ==========================================
   server.get<{ Params: { id: string } }>(
+    '/v1/admin/categories/:id/subcategories',
+    async (req, reply) => {
+      const subs = await getSubcategoriesByCategoryAdmin(req.params.id);
+      return reply.status(200).send(subs);
+    }
+  );
+
+  server.post<{ Params: { id: string } }>(
+    '/v1/admin/categories/:id/subcategories',
+    async (req, reply) => {
+      const parseResult = CreateSubcategoryRequestSchema.safeParse(req.body);
+      if (!parseResult.success) {
+        return reply.status(400).send({
+          error: {
+            code: 'INVALID_SUBCATEGORY',
+            message: parseResult.error.errors.map((e) => e.message).join(', '),
+            requestId: req.id,
+          },
+        });
+      }
+
+      try {
+        const sub = await createSubcategoryAdmin(
+          req.params.id,
+          parseResult.data.name,
+          parseResult.data.description
+        );
+        return reply.status(201).send(sub);
+      } catch (err: any) {
+        return reply.status(err.statusCode || 400).send({
+          error: {
+            code: err.code || 'CREATE_SUBCATEGORY_FAILED',
+            message: err.message,
+            existingSubcategory: err.existingSubcategory,
+            requestId: req.id,
+          },
+        });
+      }
+    }
+  );
+
+  server.patch<{ Params: { id: string } }>('/v1/admin/subcategories/:id', async (req, reply) => {
+    const parseResult = UpdateSubcategoryRequestSchema.safeParse(req.body);
+    if (!parseResult.success) {
+      return reply.status(400).send({
+        error: {
+          code: 'INVALID_SUBCATEGORY',
+          message: parseResult.error.errors.map((e) => e.message).join(', '),
+          requestId: req.id,
+        },
+      });
+    }
+
+    try {
+      const updated = await updateSubcategoryAdmin(req.params.id, parseResult.data);
+      return reply.status(200).send(updated);
+    } catch (err: any) {
+      return reply.status(err.statusCode || 400).send({
+        error: {
+          code: err.code || 'SUBCATEGORY_UPDATE_FAILED',
+          message: err.message,
+          requestId: req.id,
+        },
+      });
+    }
+  });
+
+  server.post<{ Params: { id: string } }>(
+    '/v1/admin/subcategories/:id/deactivate',
+    async (req, reply) => {
+      const updated = await setSubcategoryActiveStatus(req.params.id, false);
+      return reply.status(200).send(updated);
+    }
+  );
+
+  server.post<{ Params: { id: string } }>(
+    '/v1/admin/subcategories/:id/activate',
+    async (req, reply) => {
+      const updated = await setSubcategoryActiveStatus(req.params.id, true);
+      return reply.status(200).send(updated);
+    }
+  );
+
+  server.delete<{ Params: { id: string } }>('/v1/admin/subcategories/:id', async (req, reply) => {
+    await deleteSubcategoryAdmin(req.params.id);
+    return reply.status(200).send({ success: true });
+  });
+
+  // ==========================================
+  // Category & Subcategory Entry Management (Plain-Text)
+  // ==========================================
+  server.get<{ Params: { id: string }; Querystring: { subcategoryId?: string } }>(
     '/v1/admin/categories/:id/entries',
     async (req, reply) => {
-      const entries = await getEntriesByCategoryAdmin(req.params.id);
+      const entries = await getEntriesByCategoryAdmin(req.params.id, req.query.subcategoryId);
       return reply.status(200).send(entries);
     }
   );
@@ -173,7 +272,11 @@ export const adminRoutes: FastifyPluginAsync = async (server: FastifyInstance) =
       }
 
       try {
-        const result = await createEntriesAdmin(req.params.id, parseResult.data.text);
+        const result = await createEntriesAdmin(
+          req.params.id,
+          parseResult.data.text,
+          parseResult.data.subcategoryId
+        );
         return reply.status(201).send(result);
       } catch (err: any) {
         return reply.status(err.statusCode || 400).send({

@@ -3,6 +3,7 @@ import {
   TokenResponse,
   AppConfigResponse,
   Category,
+  Subcategory,
   CategoryEntry,
   CompleteProfileRequest,
   UpdateProfileRequest,
@@ -174,15 +175,27 @@ class UserApiClient {
     return res;
   }
 
-  // Category-Centric Public Endpoints
+  // Category & Subcategory Public Endpoints
   async getCategories(query?: string): Promise<Category[]> {
     const q = query && query.trim() ? `?q=${encodeURIComponent(query.trim())}` : '';
     return this.request<Category[]>(`/v1/categories${q}`);
   }
 
-  async getCategoryEntries(categoryId: string, query?: string): Promise<CategoryEntry[]> {
+  async getCategorySubcategories(categoryId: string, query?: string): Promise<Subcategory[]> {
     const q = query && query.trim() ? `?q=${encodeURIComponent(query.trim())}` : '';
-    return this.request<CategoryEntry[]>(`/v1/categories/${categoryId}/entries${q}`);
+    return this.request<Subcategory[]>(`/v1/categories/${categoryId}/subcategories${q}`);
+  }
+
+  async getCategoryEntries(
+    categoryId: string,
+    query?: string,
+    subcategoryId?: string
+  ): Promise<CategoryEntry[]> {
+    const params: string[] = [];
+    if (query && query.trim()) params.push(`q=${encodeURIComponent(query.trim())}`);
+    if (subcategoryId) params.push(`subcategoryId=${encodeURIComponent(subcategoryId)}`);
+    const qs = params.length > 0 ? `?${params.join('&')}` : '';
+    return this.request<CategoryEntry[]>(`/v1/categories/${categoryId}/entries${qs}`);
   }
 
   async submitReport(data: CreateIssueReportRequest): Promise<any> {

@@ -95,6 +95,8 @@ export async function invalidateCatalogCache(): Promise<void> {
   await invalidateCacheKeys([
     'mobimatch:brands*',
     'mobimatch:categories*',
+    'mobimatch:subcategories*',
+    'mobimatch:cat-entries*',
     'mobimatch:search*',
     'mobimatch:compat*',
   ]);

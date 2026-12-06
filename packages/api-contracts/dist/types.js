@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.CreateCustomBannerRequestSchema = exports.CustomBannerSchema = exports.UpdateAdSettingsRequestSchema = exports.AdSettingsSchema = exports.AppConfigResponseSchema = exports.AddAdminAllowlistRequestSchema = exports.UpdateIssueReportStatusRequestSchema = exports.CreateIssueReportRequestSchema = exports.IssueReportStatusSchema = exports.IssueReportTypeSchema = exports.UpdateCategoryEntryRequestSchema = exports.CreateCategoryEntriesRequestSchema = exports.CategoryEntrySchema = exports.UpdateCategoryRequestSchema = exports.CreateCategoryRequestSchema = exports.CategorySchema = exports.UserProfileSchema = exports.UpdateProfileRequestSchema = exports.CompleteProfileRequestSchema = exports.TokenResponseSchema = exports.RefreshTokenRequestSchema = exports.GoogleAuthRequestSchema = exports.ClientAppTypeSchema = exports.UserStatusSchema = void 0;
+exports.CreateCustomBannerRequestSchema = exports.CustomBannerSchema = exports.UpdateAdSettingsRequestSchema = exports.AdSettingsSchema = exports.AppConfigResponseSchema = exports.AddAdminAllowlistRequestSchema = exports.UpdateIssueReportStatusRequestSchema = exports.CreateIssueReportRequestSchema = exports.IssueReportStatusSchema = exports.IssueReportTypeSchema = exports.UpdateCategoryEntryRequestSchema = exports.CreateCategoryEntriesRequestSchema = exports.CategoryEntrySchema = exports.UpdateCategoryRequestSchema = exports.CreateCategoryRequestSchema = exports.UpdateSubcategoryRequestSchema = exports.CreateSubcategoryRequestSchema = exports.SubcategorySchema = exports.CategorySchema = exports.UserProfileSchema = exports.UpdateProfileRequestSchema = exports.CompleteProfileRequestSchema = exports.TokenResponseSchema = exports.RefreshTokenRequestSchema = exports.GoogleAuthRequestSchema = exports.ClientAppTypeSchema = exports.UserStatusSchema = void 0;
 const zod_1 = require("zod");
 // ==========================================
 // User & Auth Schemas & Types
@@ -68,9 +68,30 @@ exports.CategorySchema = zod_1.z.object({
     description: zod_1.z.string().nullable().optional(),
     isActive: zod_1.z.boolean(),
     entryCount: zod_1.z.number().int().optional(),
+    subcategoryCount: zod_1.z.number().int().optional(),
     createdAt: zod_1.z.string(),
     updatedAt: zod_1.z.string(),
     deactivatedAt: zod_1.z.string().nullable().optional(),
+});
+exports.SubcategorySchema = zod_1.z.object({
+    id: zod_1.z.string().uuid(),
+    categoryId: zod_1.z.string().uuid(),
+    name: zod_1.z.string(),
+    normalizedName: zod_1.z.string(),
+    description: zod_1.z.string().nullable().optional(),
+    isActive: zod_1.z.boolean(),
+    entryCount: zod_1.z.number().int().optional(),
+    createdAt: zod_1.z.string(),
+    updatedAt: zod_1.z.string(),
+    deactivatedAt: zod_1.z.string().nullable().optional(),
+});
+exports.CreateSubcategoryRequestSchema = zod_1.z.object({
+    name: zod_1.z.string().trim().min(1, 'Subcategory name is required').max(120),
+    description: zod_1.z.string().trim().max(500).nullable().optional(),
+});
+exports.UpdateSubcategoryRequestSchema = zod_1.z.object({
+    name: zod_1.z.string().trim().min(1, 'Subcategory name is required').max(120).optional(),
+    description: zod_1.z.string().trim().max(500).nullable().optional(),
 });
 exports.CreateCategoryRequestSchema = zod_1.z.object({
     name: zod_1.z.string().trim().min(1, 'Category name is required').max(120),
@@ -83,6 +104,7 @@ exports.UpdateCategoryRequestSchema = zod_1.z.object({
 exports.CategoryEntrySchema = zod_1.z.object({
     id: zod_1.z.string().uuid(),
     categoryId: zod_1.z.string().uuid(),
+    subcategoryId: zod_1.z.string().uuid().nullable().optional(),
     content: zod_1.z.string(),
     isActive: zod_1.z.boolean(),
     displayOrder: zod_1.z.number().int(),
@@ -91,9 +113,11 @@ exports.CategoryEntrySchema = zod_1.z.object({
 });
 exports.CreateCategoryEntriesRequestSchema = zod_1.z.object({
     text: zod_1.z.string().min(1, 'Entry text is required'),
+    subcategoryId: zod_1.z.string().uuid().nullable().optional(),
 });
 exports.UpdateCategoryEntryRequestSchema = zod_1.z.object({
     content: zod_1.z.string().trim().min(1, 'Entry content cannot be empty').max(1000).optional(),
+    subcategoryId: zod_1.z.string().uuid().nullable().optional(),
     isActive: zod_1.z.boolean().optional(),
     displayOrder: zod_1.z.number().int().optional(),
 });

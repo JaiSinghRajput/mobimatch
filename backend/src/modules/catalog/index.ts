@@ -2,6 +2,7 @@ import { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import {
   getActiveCategories,
   getActiveCategoryById,
+  getActiveSubcategoriesByCategory,
   getActiveEntriesByCategory,
 } from './service';
 
@@ -27,11 +28,33 @@ export const catalogRoutes: FastifyPluginAsync = async (server: FastifyInstance)
     return reply.status(200).send(cat);
   });
 
-  // GET /v1/categories/:id/entries?q=... (Category-scoped plain-text entry search)
+  // GET /v1/categories/:id/subcategories?q=... (Optional subcategories for a category)
   server.get<{ Params: { id: string }; Querystring: { q?: string } }>(
+    '/v1/categories/:id/subcategories',
+    async (req, reply) => {
+      const subs = await getActiveSubcategoriesByCategory(req.params.id, req.query.q);
+      if (subs === null) {
+        return reply.status(404).send({
+          error: {
+            code: 'CATEGORY_NOT_FOUND',
+            message: 'Category not found or inactive',
+            requestId: req.id,
+          },
+        });
+      }
+      return reply.status(200).send(subs);
+    }
+  );
+
+  // GET /v1/categories/:id/entries?q=...&subcategoryId=... (Category/subcategory-scoped plain-text entry search)
+  server.get<{ Params: { id: string }; Querystring: { q?: string; subcategoryId?: string } }>(
     '/v1/categories/:id/entries',
     async (req, reply) => {
-      const entries = await getActiveEntriesByCategory(req.params.id, req.query.q);
+      const entries = await getActiveEntriesByCategory(
+        req.params.id,
+        req.query.q,
+        req.query.subcategoryId
+      );
       if (entries === null) {
         return reply.status(404).send({
           error: {

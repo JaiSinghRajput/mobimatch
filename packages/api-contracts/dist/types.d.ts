@@ -165,6 +165,7 @@ export declare const CategorySchema: z.ZodObject<{
     description: z.ZodOptional<z.ZodNullable<z.ZodString>>;
     isActive: z.ZodBoolean;
     entryCount: z.ZodOptional<z.ZodNumber>;
+    subcategoryCount: z.ZodOptional<z.ZodNumber>;
     createdAt: z.ZodString;
     updatedAt: z.ZodString;
     deactivatedAt: z.ZodOptional<z.ZodNullable<z.ZodString>>;
@@ -177,6 +178,7 @@ export declare const CategorySchema: z.ZodObject<{
     isActive: boolean;
     description?: string | null | undefined;
     entryCount?: number | undefined;
+    subcategoryCount?: number | undefined;
     deactivatedAt?: string | null | undefined;
 }, {
     id: string;
@@ -187,9 +189,67 @@ export declare const CategorySchema: z.ZodObject<{
     isActive: boolean;
     description?: string | null | undefined;
     entryCount?: number | undefined;
+    subcategoryCount?: number | undefined;
     deactivatedAt?: string | null | undefined;
 }>;
 export type Category = z.infer<typeof CategorySchema>;
+export declare const SubcategorySchema: z.ZodObject<{
+    id: z.ZodString;
+    categoryId: z.ZodString;
+    name: z.ZodString;
+    normalizedName: z.ZodString;
+    description: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+    isActive: z.ZodBoolean;
+    entryCount: z.ZodOptional<z.ZodNumber>;
+    createdAt: z.ZodString;
+    updatedAt: z.ZodString;
+    deactivatedAt: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+}, "strip", z.ZodTypeAny, {
+    id: string;
+    name: string;
+    createdAt: string;
+    updatedAt: string;
+    normalizedName: string;
+    isActive: boolean;
+    categoryId: string;
+    description?: string | null | undefined;
+    entryCount?: number | undefined;
+    deactivatedAt?: string | null | undefined;
+}, {
+    id: string;
+    name: string;
+    createdAt: string;
+    updatedAt: string;
+    normalizedName: string;
+    isActive: boolean;
+    categoryId: string;
+    description?: string | null | undefined;
+    entryCount?: number | undefined;
+    deactivatedAt?: string | null | undefined;
+}>;
+export type Subcategory = z.infer<typeof SubcategorySchema>;
+export declare const CreateSubcategoryRequestSchema: z.ZodObject<{
+    name: z.ZodString;
+    description: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+}, "strip", z.ZodTypeAny, {
+    name: string;
+    description?: string | null | undefined;
+}, {
+    name: string;
+    description?: string | null | undefined;
+}>;
+export type CreateSubcategoryRequest = z.infer<typeof CreateSubcategoryRequestSchema>;
+export declare const UpdateSubcategoryRequestSchema: z.ZodObject<{
+    name: z.ZodOptional<z.ZodString>;
+    description: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+}, "strip", z.ZodTypeAny, {
+    name?: string | undefined;
+    description?: string | null | undefined;
+}, {
+    name?: string | undefined;
+    description?: string | null | undefined;
+}>;
+export type UpdateSubcategoryRequest = z.infer<typeof UpdateSubcategoryRequestSchema>;
 export declare const CreateCategoryRequestSchema: z.ZodObject<{
     name: z.ZodString;
     description: z.ZodOptional<z.ZodNullable<z.ZodString>>;
@@ -215,6 +275,7 @@ export type UpdateCategoryRequest = z.infer<typeof UpdateCategoryRequestSchema>;
 export declare const CategoryEntrySchema: z.ZodObject<{
     id: z.ZodString;
     categoryId: z.ZodString;
+    subcategoryId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
     content: z.ZodString;
     isActive: z.ZodBoolean;
     displayOrder: z.ZodNumber;
@@ -228,6 +289,7 @@ export declare const CategoryEntrySchema: z.ZodObject<{
     categoryId: string;
     content: string;
     displayOrder: number;
+    subcategoryId?: string | null | undefined;
 }, {
     id: string;
     createdAt: string;
@@ -236,26 +298,33 @@ export declare const CategoryEntrySchema: z.ZodObject<{
     categoryId: string;
     content: string;
     displayOrder: number;
+    subcategoryId?: string | null | undefined;
 }>;
 export type CategoryEntry = z.infer<typeof CategoryEntrySchema>;
 export declare const CreateCategoryEntriesRequestSchema: z.ZodObject<{
     text: z.ZodString;
+    subcategoryId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
 }, "strip", z.ZodTypeAny, {
     text: string;
+    subcategoryId?: string | null | undefined;
 }, {
     text: string;
+    subcategoryId?: string | null | undefined;
 }>;
 export type CreateCategoryEntriesRequest = z.infer<typeof CreateCategoryEntriesRequestSchema>;
 export declare const UpdateCategoryEntryRequestSchema: z.ZodObject<{
     content: z.ZodOptional<z.ZodString>;
+    subcategoryId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
     isActive: z.ZodOptional<z.ZodBoolean>;
     displayOrder: z.ZodOptional<z.ZodNumber>;
 }, "strip", z.ZodTypeAny, {
     isActive?: boolean | undefined;
+    subcategoryId?: string | null | undefined;
     content?: string | undefined;
     displayOrder?: number | undefined;
 }, {
     isActive?: boolean | undefined;
+    subcategoryId?: string | null | undefined;
     content?: string | undefined;
     displayOrder?: number | undefined;
 }>;

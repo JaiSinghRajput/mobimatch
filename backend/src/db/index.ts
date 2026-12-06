@@ -73,10 +73,27 @@ CREATE TABLE IF NOT EXISTS categories (
 CREATE UNIQUE INDEX IF NOT EXISTS categories_normalized_name_idx ON categories(normalized_name);
 CREATE INDEX IF NOT EXISTS categories_is_active_idx ON categories(is_active);
 
+-- 4B. Optional Subcategories (unique per parent category)
+CREATE TABLE IF NOT EXISTS subcategories (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    category_id UUID NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    normalized_name TEXT NOT NULL,
+    description TEXT,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    deactivated_at TIMESTAMPTZ,
+    UNIQUE (category_id, normalized_name)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS subcategories_cat_normalized_name_idx ON subcategories(category_id, normalized_name);
+CREATE INDEX IF NOT EXISTS subcategories_cat_active_idx ON subcategories(category_id, is_active);
+
 -- 5. Category Entries
 CREATE TABLE IF NOT EXISTS category_entries (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     category_id UUID NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+    subcategory_id UUID REFERENCES subcategories(id) ON DELETE CASCADE,
     content TEXT NOT NULL,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     display_order INTEGER NOT NULL DEFAULT 0,
@@ -84,6 +101,8 @@ CREATE TABLE IF NOT EXISTS category_entries (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS category_entries_cat_active_order_idx ON category_entries(category_id, is_active, display_order);
+ALTER TABLE category_entries ADD COLUMN IF NOT EXISTS subcategory_id UUID REFERENCES subcategories(id) ON DELETE CASCADE;
+CREATE INDEX IF NOT EXISTS category_entries_subcat_active_order_idx ON category_entries(subcategory_id, is_active, display_order);
 
 -- 6. Issue Reports
 CREATE TABLE IF NOT EXISTS issue_reports (
@@ -179,6 +198,8 @@ export async function runMigrations(): Promise<void> {
       ALTER TABLE issue_reports DROP COLUMN IF EXISTS group_id;
       ALTER TABLE issue_reports DROP CONSTRAINT IF EXISTS issue_reports_category_id_fkey;
       ALTER TABLE issue_reports ADD COLUMN IF NOT EXISTS entry_id UUID REFERENCES category_entries(id) ON DELETE SET NULL;
+      ALTER TABLE category_entries ADD COLUMN IF NOT EXISTS subcategory_id UUID REFERENCES subcategories(id) ON DELETE CASCADE;
+      CREATE INDEX IF NOT EXISTS category_entries_subcat_active_order_idx ON category_entries(subcategory_id, is_active, display_order);
       DO $$
       BEGIN
         IF NOT EXISTS (
