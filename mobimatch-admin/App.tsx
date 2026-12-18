@@ -34,7 +34,7 @@ import { AppConfigResponse, splitMultilineEntries } from '@mobimatch/api-contrac
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
-type AdminTab = 'categories' | 'users' | 'reports' | 'allowlist' | 'ads';
+type AdminTab = 'categories' | 'users' | 'reports' | 'ads' | 'engagement' | 'allowlist';
 
 const APP_VERSION = '1.0.0';
 
@@ -134,6 +134,28 @@ function AdminAppContent() {
   >('all');
   const [creatingBanner, setCreatingBanner] = useState(false);
 
+  // Home Screen Popup & Social Contacts State
+  const [popupData, setPopupData] = useState<any>({
+    isEnabled: false,
+    title: '',
+    description: '',
+    imageUrl: '',
+    actionText: '',
+    actionUrl: '',
+    displayFrequency: 'once_per_session',
+  });
+  const [savingPopup, setSavingPopup] = useState(false);
+  const [socialData, setSocialData] = useState<any>({
+    isEnabled: false,
+    whatsappEnabled: false,
+    whatsappValue: '',
+    instagramEnabled: false,
+    instagramUrl: '',
+    telegramEnabled: false,
+    telegramUrl: '',
+  });
+  const [savingSocial, setSavingSocial] = useState(false);
+
   const getTabLabel = (tab: AdminTab) => {
     switch (tab) {
       case 'categories':
@@ -146,6 +168,8 @@ function AdminAppContent() {
         return 'Admin Allowlist';
       case 'ads':
         return 'Advertisement & Monetization';
+      case 'engagement':
+        return 'Popup & Social Contacts';
       default:
         return 'Admin Dashboard';
     }
@@ -163,6 +187,8 @@ function AdminAppContent() {
         return '🛡️';
       case 'ads':
         return '📢';
+      case 'engagement':
+        return '💬';
       default:
         return '⚙️';
     }
@@ -240,6 +266,7 @@ function AdminAppContent() {
     if (activeTab === 'reports') loadReports();
     if (activeTab === 'allowlist') loadAdmins();
     if (activeTab === 'ads') loadAds();
+    if (activeTab === 'engagement') loadEngagementSettings();
   }, [currentUser, activeTab]);
 
   // Auth Handler (Native Google Sign-In)
@@ -376,6 +403,61 @@ function AdminAppContent() {
       if (Array.isArray(banners)) setCustomBannersList(banners);
     } catch (e: any) {
       console.warn('Failed to load ads:', e.message);
+    }
+  };
+
+  const loadEngagementSettings = async () => {
+    try {
+      const [popup, social] = await Promise.all([
+        adminApi.getPopupSettings().catch(() => null),
+        adminApi.getSocialSettings().catch(() => null),
+      ]);
+      if (popup) setPopupData(popup);
+      if (social) setSocialData(social);
+    } catch (e: any) {
+      console.warn('Failed to load popup/social settings:', e.message);
+    }
+  };
+
+  const handleSavePopupSettings = async () => {
+    setSavingPopup(true);
+    try {
+      const updated = await adminApi.updatePopupSettings({
+        isEnabled: !!popupData.isEnabled,
+        title: popupData.title || '',
+        description: popupData.description || '',
+        imageUrl: popupData.imageUrl?.trim() ? popupData.imageUrl.trim() : null,
+        actionText: popupData.actionText?.trim() ? popupData.actionText.trim() : null,
+        actionUrl: popupData.actionUrl?.trim() ? popupData.actionUrl.trim() : null,
+        displayFrequency: popupData.displayFrequency || 'once_per_session',
+      });
+      setPopupData(updated);
+      Alert.alert('Popup Saved ✓', 'Home screen popup settings updated.');
+    } catch (e: any) {
+      Alert.alert('Save Error', e.message || 'Failed to save popup settings');
+    } finally {
+      setSavingPopup(false);
+    }
+  };
+
+  const handleSaveSocialSettings = async () => {
+    setSavingSocial(true);
+    try {
+      const updated = await adminApi.updateSocialSettings({
+        isEnabled: !!socialData.isEnabled,
+        whatsappEnabled: !!socialData.whatsappEnabled,
+        whatsappValue: socialData.whatsappValue || '',
+        instagramEnabled: !!socialData.instagramEnabled,
+        instagramUrl: socialData.instagramUrl || '',
+        telegramEnabled: !!socialData.telegramEnabled,
+        telegramUrl: socialData.telegramUrl || '',
+      });
+      setSocialData(updated);
+      Alert.alert('Social Contacts Saved ✓', 'Floating & profile social links updated.');
+    } catch (e: any) {
+      Alert.alert('Save Error', e.message || 'Failed to save social contact settings');
+    } finally {
+      setSavingSocial(false);
     }
   };
 
@@ -865,7 +947,7 @@ function AdminAppContent() {
                 </TouchableOpacity>
               ))}
 
-              <Text style={styles.navSectionHeader}>MONETIZATION & ADS</Text>
+              <Text style={styles.navSectionHeader}>MONETIZATION & ENGAGEMENT</Text>
               <TouchableOpacity
                 style={[styles.navItem, activeTab === 'ads' && styles.navItemActive]}
                 onPress={() => {
@@ -881,6 +963,28 @@ function AdminAppContent() {
                   <Text style={styles.navItemDesc}>Google AdMob & house banners</Text>
                 </View>
                 {activeTab === 'ads' && <View style={styles.activePill} />}
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.navItem, activeTab === 'engagement' && styles.navItemActive]}
+                onPress={() => {
+                  setActiveTab('engagement');
+                  setSidebarOpen(false);
+                }}
+              >
+                <Text style={styles.navItemIcon}>💬</Text>
+                <View style={{ flex: 1 }}>
+                  <Text
+                    style={[
+                      styles.navItemText,
+                      activeTab === 'engagement' && styles.navItemTextActive,
+                    ]}
+                  >
+                    Popup & Social
+                  </Text>
+                  <Text style={styles.navItemDesc}>Home popup & social contacts</Text>
+                </View>
+                {activeTab === 'engagement' && <View style={styles.activePill} />}
               </TouchableOpacity>
 
               <Text style={styles.navSectionHeader}>SECURITY & ACCESS</Text>
@@ -2202,7 +2306,24 @@ function AdminAppContent() {
 
             {adsSubMode === 'admob' && (
               <View style={styles.card}>
-                <Text style={styles.adFieldLabel}>Android App ID</Text>
+                <View
+                  style={{
+                    backgroundColor: colors.primaryLighter,
+                    borderWidth: 1,
+                    borderColor: colors.primaryBorder,
+                    borderRadius: 8,
+                    padding: 10,
+                    marginBottom: 12,
+                  }}
+                >
+                  <Text style={{ fontSize: 11, color: colors.primary, fontWeight: '700' }}>
+                    Remote vs Release Note
+                  </Text>
+                  <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 2 }}>
+                    Banner, Interstitial, Rewarded Unit IDs, and placements update live without a new release. Changing Android App ID requires updating app.json and publishing a new APK/AAB build.
+                  </Text>
+                </View>
+                <Text style={styles.adFieldLabel}>Android App ID (Native Manifest)</Text>
                 <TextInput
                   style={styles.input}
                   placeholder="ca-app-pub-xxxxxxxxxxxxxxxx~yyyyyyyyyy"
@@ -2497,6 +2618,280 @@ function AdminAppContent() {
                 </Text>
               </View>
             )}
+          </View>
+        )}
+
+        {/* 4B. Popup & Social Contacts Tab */}
+        {activeTab === 'engagement' && (
+          <View>
+            {/* Home Screen Popup Card */}
+            <View style={styles.adMasterCard}>
+              <View style={{ flex: 1, marginRight: 12 }}>
+                <Text style={styles.adMasterTitle}>Home Screen Popup</Text>
+                <Text style={styles.adMasterSubtitle}>
+                  {popupData.isEnabled
+                    ? '🟢 Popup is ENABLED on the User App home screen.'
+                    : '🔴 Popup is currently DISABLED.'}
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={[
+                  styles.adMasterToggle,
+                  { backgroundColor: popupData.isEnabled ? '#10B981' : '#64748B' },
+                ]}
+                onPress={() =>
+                  setPopupData((prev: any) => ({ ...prev, isEnabled: !prev.isEnabled }))
+                }
+              >
+                <Text style={styles.adMasterToggleText}>
+                  {popupData.isEnabled ? 'ON' : 'OFF'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.card}>
+              <Text style={styles.adFieldLabel}>Display Frequency</Text>
+              <View style={styles.adPlacementRow}>
+                {[
+                  { key: 'once_per_session', label: 'Once Per Session' },
+                  { key: 'once_per_day', label: 'Once Per Day' },
+                  { key: 'always', label: 'Every App Open' },
+                ].map((opt) => (
+                  <TouchableOpacity
+                    key={opt.key}
+                    style={[
+                      styles.adScreenPill,
+                      (popupData.displayFrequency || 'once_per_session') === opt.key &&
+                        styles.adScreenPillActive,
+                    ]}
+                    onPress={() =>
+                      setPopupData((prev: any) => ({ ...prev, displayFrequency: opt.key }))
+                    }
+                  >
+                    <Text
+                      style={[
+                        styles.adScreenPillText,
+                        (popupData.displayFrequency || 'once_per_session') === opt.key &&
+                          styles.adScreenPillTextActive,
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <Text style={[styles.adFieldLabel, { marginTop: 12 }]}>Popup Title</Text>
+              <TextInput
+                style={styles.input}
+                value={popupData.title || ''}
+                onChangeText={(val) => setPopupData((prev: any) => ({ ...prev, title: val }))}
+                placeholder="e.g. Big Diwali Wholesale Sale!"
+                placeholderTextColor={colors.textMuted}
+              />
+
+              <Text style={[styles.adFieldLabel, { marginTop: 10 }]}>Description</Text>
+              <TextInput
+                style={[styles.input, { minHeight: 75, textAlignVertical: 'top' }]}
+                multiline
+                value={popupData.description || ''}
+                onChangeText={(val) => setPopupData((prev: any) => ({ ...prev, description: val }))}
+                placeholder="e.g. New battery & display lists updated daily. Tap below for wholesale rates."
+                placeholderTextColor={colors.textMuted}
+              />
+
+              <Text style={[styles.adFieldLabel, { marginTop: 10 }]}>Banner Image URL (Optional)</Text>
+              <TextInput
+                style={styles.input}
+                value={popupData.imageUrl || ''}
+                onChangeText={(val) => setPopupData((prev: any) => ({ ...prev, imageUrl: val }))}
+                placeholder="https://example.com/popup-banner.png"
+                placeholderTextColor={colors.textMuted}
+                autoCapitalize="none"
+              />
+
+              <Text style={[styles.adFieldLabel, { marginTop: 10 }]}>Action Button Text (Optional)</Text>
+              <TextInput
+                style={styles.input}
+                value={popupData.actionText || ''}
+                onChangeText={(val) => setPopupData((prev: any) => ({ ...prev, actionText: val }))}
+                placeholder="e.g. Order on WhatsApp"
+                placeholderTextColor={colors.textMuted}
+              />
+
+              <Text style={[styles.adFieldLabel, { marginTop: 10 }]}>Action Destination URL (Optional)</Text>
+              <TextInput
+                style={styles.input}
+                value={popupData.actionUrl || ''}
+                onChangeText={(val) => setPopupData((prev: any) => ({ ...prev, actionUrl: val }))}
+                placeholder="https://wa.me/919876543210"
+                placeholderTextColor={colors.textMuted}
+                autoCapitalize="none"
+              />
+
+              <TouchableOpacity
+                style={[styles.smallBtn, { backgroundColor: colors.primary, marginTop: 16 }]}
+                onPress={handleSavePopupSettings}
+                disabled={savingPopup}
+              >
+                {savingPopup ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <Text style={{ color: '#fff', fontWeight: '700', fontSize: 13, textAlign: 'center' }}>
+                    💾 Save Home Popup Settings
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </View>
+
+            {/* Social Media Floating Contacts Card */}
+            <View style={[styles.adMasterCard, { marginTop: 10 }]}>
+              <View style={{ flex: 1, marginRight: 12 }}>
+                <Text style={styles.adMasterTitle}>Floating Social Contacts</Text>
+                <Text style={styles.adMasterSubtitle}>
+                  {socialData.isEnabled
+                    ? '🟢 Floating contact button & Profile links are ACTIVE.'
+                    : '🔴 Social contact links are currently HIDDEN.'}
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={[
+                  styles.adMasterToggle,
+                  { backgroundColor: socialData.isEnabled ? '#10B981' : '#64748B' },
+                ]}
+                onPress={() =>
+                  setSocialData((prev: any) => ({ ...prev, isEnabled: !prev.isEnabled }))
+                }
+              >
+                <Text style={styles.adMasterToggleText}>
+                  {socialData.isEnabled ? 'ON' : 'OFF'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.card}>
+              {/* WhatsApp */}
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                <Text style={styles.adFieldLabel}>WhatsApp</Text>
+                <TouchableOpacity
+                  style={[
+                    styles.adScreenPill,
+                    socialData.whatsappEnabled && styles.adScreenPillActive,
+                  ]}
+                  onPress={() =>
+                    setSocialData((prev: any) => ({
+                      ...prev,
+                      whatsappEnabled: !prev.whatsappEnabled,
+                    }))
+                  }
+                >
+                  <Text
+                    style={[
+                      styles.adScreenPillText,
+                      socialData.whatsappEnabled && styles.adScreenPillTextActive,
+                    ]}
+                  >
+                    {socialData.whatsappEnabled ? '✓ Enabled' : 'Disabled'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              <TextInput
+                style={styles.input}
+                value={socialData.whatsappValue || ''}
+                onChangeText={(val) =>
+                  setSocialData((prev: any) => ({ ...prev, whatsappValue: val }))
+                }
+                placeholder="+919876543210 or https://wa.me/919876543210"
+                placeholderTextColor={colors.textMuted}
+                autoCapitalize="none"
+              />
+
+              {/* Instagram */}
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 14, marginBottom: 6 }}>
+                <Text style={styles.adFieldLabel}>Instagram</Text>
+                <TouchableOpacity
+                  style={[
+                    styles.adScreenPill,
+                    socialData.instagramEnabled && styles.adScreenPillActive,
+                  ]}
+                  onPress={() =>
+                    setSocialData((prev: any) => ({
+                      ...prev,
+                      instagramEnabled: !prev.instagramEnabled,
+                    }))
+                  }
+                >
+                  <Text
+                    style={[
+                      styles.adScreenPillText,
+                      socialData.instagramEnabled && styles.adScreenPillTextActive,
+                    ]}
+                  >
+                    {socialData.instagramEnabled ? '✓ Enabled' : 'Disabled'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              <TextInput
+                style={styles.input}
+                value={socialData.instagramUrl || ''}
+                onChangeText={(val) =>
+                  setSocialData((prev: any) => ({ ...prev, instagramUrl: val }))
+                }
+                placeholder="https://instagram.com/jhankarmobile"
+                placeholderTextColor={colors.textMuted}
+                autoCapitalize="none"
+              />
+
+              {/* Telegram */}
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 14, marginBottom: 6 }}>
+                <Text style={styles.adFieldLabel}>Telegram</Text>
+                <TouchableOpacity
+                  style={[
+                    styles.adScreenPill,
+                    socialData.telegramEnabled && styles.adScreenPillActive,
+                  ]}
+                  onPress={() =>
+                    setSocialData((prev: any) => ({
+                      ...prev,
+                      telegramEnabled: !prev.telegramEnabled,
+                    }))
+                  }
+                >
+                  <Text
+                    style={[
+                      styles.adScreenPillText,
+                      socialData.telegramEnabled && styles.adScreenPillTextActive,
+                    ]}
+                  >
+                    {socialData.telegramEnabled ? '✓ Enabled' : 'Disabled'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              <TextInput
+                style={styles.input}
+                value={socialData.telegramUrl || ''}
+                onChangeText={(val) =>
+                  setSocialData((prev: any) => ({ ...prev, telegramUrl: val }))
+                }
+                placeholder="https://t.me/mobimatch_updates"
+                placeholderTextColor={colors.textMuted}
+                autoCapitalize="none"
+              />
+
+              <TouchableOpacity
+                style={[styles.smallBtn, { backgroundColor: colors.primary, marginTop: 16 }]}
+                onPress={handleSaveSocialSettings}
+                disabled={savingSocial}
+              >
+                {savingSocial ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <Text style={{ color: '#fff', fontWeight: '700', fontSize: 13, textAlign: 'center' }}>
+                    💾 Save Social Contact Settings
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </View>
           </View>
         )}
 

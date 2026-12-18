@@ -520,4 +520,66 @@ describe('MobiMatch Category-Centric Backend API Test Suite', () => {
       expect(directEntriesRes.body[0].content).toBe('CF-DIRECT-1 = Universal Flex');
     });
   });
+
+  // ==========================================
+  // 9. Home Popup & Social Contact Config
+  // ==========================================
+  describe('Home Popup & Social Contact Config', () => {
+    it('enforces admin allowlist and serves updated popup & social configs publicly', async () => {
+      // Non-admin user cannot update popup or social config
+      const unauthPopup = await request
+        .put('/v1/admin/popup/settings')
+        .set('Authorization', `Bearer ${userToken}`)
+        .send({ isEnabled: true, title: 'Hack' });
+      expect(unauthPopup.status).toBe(403);
+
+      const unauthSocial = await request
+        .put('/v1/admin/social/settings')
+        .set('Authorization', `Bearer ${userToken}`)
+        .send({ isEnabled: true });
+      expect(unauthSocial.status).toBe(403);
+
+      // Admin updates popup settings
+      const putPopup = await request
+        .put('/v1/admin/popup/settings')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          isEnabled: true,
+          title: 'Festive Wholesale Offer',
+          description: 'Up to 20% off OCA glass combos.',
+          actionText: 'Order Now',
+          actionUrl: 'https://wa.me/919876543210',
+          displayFrequency: 'once_per_session',
+        });
+      expect(putPopup.status).toBe(200);
+      expect(putPopup.body.isEnabled).toBe(true);
+
+      const pubPopup = await request.get('/v1/popup/config');
+      expect(pubPopup.status).toBe(200);
+      expect(pubPopup.body.isEnabled).toBe(true);
+      expect(pubPopup.body.title).toBe('Festive Wholesale Offer');
+
+      // Admin updates social contact settings
+      const putSocial = await request
+        .put('/v1/admin/social/settings')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          isEnabled: true,
+          whatsappEnabled: true,
+          whatsappValue: '+919876543210',
+          instagramEnabled: true,
+          instagramUrl: 'https://instagram.com/jhankarmobile',
+          telegramEnabled: false,
+          telegramUrl: '',
+        });
+      expect(putSocial.status).toBe(200);
+
+      const pubSocial = await request.get('/v1/social/config');
+      expect(pubSocial.status).toBe(200);
+      expect(pubSocial.body.isEnabled).toBe(true);
+      expect(pubSocial.body.whatsappEnabled).toBe(true);
+      expect(pubSocial.body.instagramEnabled).toBe(true);
+      expect(pubSocial.body.telegramEnabled).toBe(false);
+    });
+  });
 });

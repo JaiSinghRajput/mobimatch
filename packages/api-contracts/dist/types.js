@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.CreateCustomBannerRequestSchema = exports.CustomBannerSchema = exports.UpdateAdSettingsRequestSchema = exports.AdSettingsSchema = exports.AppConfigResponseSchema = exports.AddAdminAllowlistRequestSchema = exports.UpdateIssueReportStatusRequestSchema = exports.CreateIssueReportRequestSchema = exports.IssueReportStatusSchema = exports.IssueReportTypeSchema = exports.UpdateCategoryEntryRequestSchema = exports.CreateCategoryEntriesRequestSchema = exports.CategoryEntrySchema = exports.UpdateCategoryRequestSchema = exports.CreateCategoryRequestSchema = exports.UpdateSubcategoryRequestSchema = exports.CreateSubcategoryRequestSchema = exports.SubcategorySchema = exports.CategorySchema = exports.UserProfileSchema = exports.UpdateProfileRequestSchema = exports.CompleteProfileRequestSchema = exports.TokenResponseSchema = exports.RefreshTokenRequestSchema = exports.GoogleAuthRequestSchema = exports.ClientAppTypeSchema = exports.UserStatusSchema = void 0;
+exports.UpdateSocialContactConfigRequestSchema = exports.SocialContactConfigSchema = exports.UpdateHomePopupConfigRequestSchema = exports.HomePopupConfigSchema = exports.PopupDisplayFrequencySchema = exports.CreateCustomBannerRequestSchema = exports.CustomBannerSchema = exports.UpdateAdSettingsRequestSchema = exports.AdSettingsSchema = exports.AppConfigResponseSchema = exports.AddAdminAllowlistRequestSchema = exports.UpdateIssueReportStatusRequestSchema = exports.CreateIssueReportRequestSchema = exports.IssueReportStatusSchema = exports.IssueReportTypeSchema = exports.UpdateCategoryEntryRequestSchema = exports.CreateCategoryEntriesRequestSchema = exports.CategoryEntrySchema = exports.UpdateCategoryRequestSchema = exports.CreateCategoryRequestSchema = exports.UpdateSubcategoryRequestSchema = exports.CreateSubcategoryRequestSchema = exports.SubcategorySchema = exports.CategorySchema = exports.UserProfileSchema = exports.UpdateProfileRequestSchema = exports.CompleteProfileRequestSchema = exports.TokenResponseSchema = exports.RefreshTokenRequestSchema = exports.GoogleAuthRequestSchema = exports.ClientAppTypeSchema = exports.UserStatusSchema = void 0;
 const zod_1 = require("zod");
 // ==========================================
 // User & Auth Schemas & Types
@@ -214,5 +214,47 @@ exports.CreateCustomBannerRequestSchema = zod_1.z.object({
     targetUrl: zod_1.z.string().url('Target URL must be a valid URL'),
     placement: zod_1.z.enum(['all', 'home', 'results', 'catalog']).default('all'),
     isActive: zod_1.z.boolean().default(true),
+});
+// ==========================================
+// Home Popup & Social Contact Config
+// ==========================================
+exports.PopupDisplayFrequencySchema = zod_1.z.enum(['once_per_session', 'once_per_day', 'always']);
+exports.HomePopupConfigSchema = zod_1.z.object({
+    isEnabled: zod_1.z.boolean(),
+    title: zod_1.z.string(),
+    description: zod_1.z.string(),
+    imageUrl: zod_1.z.string().nullable().optional(),
+    actionText: zod_1.z.string().nullable().optional(),
+    actionUrl: zod_1.z.string().nullable().optional(),
+    displayFrequency: exports.PopupDisplayFrequencySchema.default('once_per_session'),
+    updatedAt: zod_1.z.string().optional(),
+});
+exports.UpdateHomePopupConfigRequestSchema = zod_1.z.object({
+    isEnabled: zod_1.z.boolean().optional(),
+    title: zod_1.z.string().max(150).optional(),
+    description: zod_1.z.string().max(1000).optional(),
+    imageUrl: zod_1.z.string().max(500).nullable().optional(),
+    actionText: zod_1.z.string().max(60).nullable().optional(),
+    actionUrl: zod_1.z.string().max(500).nullable().optional(),
+    displayFrequency: exports.PopupDisplayFrequencySchema.optional(),
+});
+exports.SocialContactConfigSchema = zod_1.z.object({
+    isEnabled: zod_1.z.boolean(),
+    whatsappEnabled: zod_1.z.boolean(),
+    whatsappValue: zod_1.z.string(),
+    instagramEnabled: zod_1.z.boolean(),
+    instagramUrl: zod_1.z.string(),
+    telegramEnabled: zod_1.z.boolean(),
+    telegramUrl: zod_1.z.string(),
+    updatedAt: zod_1.z.string().optional(),
+});
+exports.UpdateSocialContactConfigRequestSchema = zod_1.z.object({
+    isEnabled: zod_1.z.boolean().optional(),
+    whatsappEnabled: zod_1.z.boolean().optional(),
+    whatsappValue: zod_1.z.string().max(300).optional(),
+    instagramEnabled: zod_1.z.boolean().optional(),
+    instagramUrl: zod_1.z.string().max(300).optional(),
+    telegramEnabled: zod_1.z.boolean().optional(),
+    telegramUrl: zod_1.z.string().max(300).optional(),
 });
 //# sourceMappingURL=types.js.map

@@ -1,7 +1,7 @@
 import { FastifyPluginAsync } from 'fastify';
 import { eq, desc, sql } from 'drizzle-orm';
 import { getDb } from '../../db';
-import { adSettings, customBanners } from '../../db/schema';
+import { adSettings, customBanners, adminAllowlist } from '../../db/schema';
 import { getCache, setCache, invalidateCacheKeys } from '../../cache';
 
 export const adsRoutes: FastifyPluginAsync = async (server) => {
@@ -85,8 +85,36 @@ export const adsRoutes: FastifyPluginAsync = async (server) => {
   // ==========================================
 
   server.register(async (adminScope) => {
-    adminScope.addHook('preHandler', async (req) => {
-      await req.jwtVerify();
+    adminScope.addHook('preHandler', async (req, reply) => {
+      try {
+        await req.jwtVerify();
+      } catch {
+        return reply.status(401).send({
+          error: {
+            code: 'UNAUTHORIZED',
+            message: 'Admin authentication required',
+            requestId: req.id,
+          },
+        });
+      }
+
+      const db = getDb();
+      const normalizedEmail = req.user.email.toLowerCase().trim();
+      const allowlistEntry = await db
+        .select({ id: adminAllowlist.id })
+        .from(adminAllowlist)
+        .where(eq(adminAllowlist.emailNormalized, normalizedEmail))
+        .limit(1);
+
+      if (allowlistEntry.length === 0) {
+        return reply.status(403).send({
+          error: {
+            code: 'ADMIN_ACCESS_REVOKED',
+            message: 'Administrator privileges have been revoked for this account',
+            requestId: req.id,
+          },
+        });
+      }
     });
 
     // Get Ad Settings

@@ -14,6 +14,7 @@ import { reportRoutes } from './modules/reports';
 import { adminRoutes } from './modules/admins';
 import { adsRoutes } from './modules/ads';
 import { legalRoutes } from './modules/legal';
+import { remoteConfigRoutes } from './modules/remote-config';
 import './types';
 
 export function buildServer(): FastifyInstance {
@@ -80,6 +81,7 @@ export function buildServer(): FastifyInstance {
   server.register(reportRoutes);
   server.register(adminRoutes);
   server.register(adsRoutes);
+  server.register(remoteConfigRoutes);
   server.register(legalRoutes);
 
   return server;

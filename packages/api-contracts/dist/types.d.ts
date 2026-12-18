@@ -543,4 +543,116 @@ export declare const CreateCustomBannerRequestSchema: z.ZodObject<{
     placement?: "all" | "home" | "results" | "catalog" | undefined;
 }>;
 export type CreateCustomBannerRequest = z.infer<typeof CreateCustomBannerRequestSchema>;
+export declare const PopupDisplayFrequencySchema: z.ZodEnum<["once_per_session", "once_per_day", "always"]>;
+export type PopupDisplayFrequency = z.infer<typeof PopupDisplayFrequencySchema>;
+export declare const HomePopupConfigSchema: z.ZodObject<{
+    isEnabled: z.ZodBoolean;
+    title: z.ZodString;
+    description: z.ZodString;
+    imageUrl: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+    actionText: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+    actionUrl: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+    displayFrequency: z.ZodDefault<z.ZodEnum<["once_per_session", "once_per_day", "always"]>>;
+    updatedAt: z.ZodOptional<z.ZodString>;
+}, "strip", z.ZodTypeAny, {
+    description: string;
+    title: string;
+    isEnabled: boolean;
+    displayFrequency: "once_per_session" | "once_per_day" | "always";
+    updatedAt?: string | undefined;
+    imageUrl?: string | null | undefined;
+    actionText?: string | null | undefined;
+    actionUrl?: string | null | undefined;
+}, {
+    description: string;
+    title: string;
+    isEnabled: boolean;
+    updatedAt?: string | undefined;
+    imageUrl?: string | null | undefined;
+    actionText?: string | null | undefined;
+    actionUrl?: string | null | undefined;
+    displayFrequency?: "once_per_session" | "once_per_day" | "always" | undefined;
+}>;
+export type HomePopupConfig = z.infer<typeof HomePopupConfigSchema>;
+export declare const UpdateHomePopupConfigRequestSchema: z.ZodObject<{
+    isEnabled: z.ZodOptional<z.ZodBoolean>;
+    title: z.ZodOptional<z.ZodString>;
+    description: z.ZodOptional<z.ZodString>;
+    imageUrl: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+    actionText: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+    actionUrl: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+    displayFrequency: z.ZodOptional<z.ZodEnum<["once_per_session", "once_per_day", "always"]>>;
+}, "strip", z.ZodTypeAny, {
+    description?: string | undefined;
+    title?: string | undefined;
+    imageUrl?: string | null | undefined;
+    isEnabled?: boolean | undefined;
+    actionText?: string | null | undefined;
+    actionUrl?: string | null | undefined;
+    displayFrequency?: "once_per_session" | "once_per_day" | "always" | undefined;
+}, {
+    description?: string | undefined;
+    title?: string | undefined;
+    imageUrl?: string | null | undefined;
+    isEnabled?: boolean | undefined;
+    actionText?: string | null | undefined;
+    actionUrl?: string | null | undefined;
+    displayFrequency?: "once_per_session" | "once_per_day" | "always" | undefined;
+}>;
+export type UpdateHomePopupConfigRequest = z.infer<typeof UpdateHomePopupConfigRequestSchema>;
+export declare const SocialContactConfigSchema: z.ZodObject<{
+    isEnabled: z.ZodBoolean;
+    whatsappEnabled: z.ZodBoolean;
+    whatsappValue: z.ZodString;
+    instagramEnabled: z.ZodBoolean;
+    instagramUrl: z.ZodString;
+    telegramEnabled: z.ZodBoolean;
+    telegramUrl: z.ZodString;
+    updatedAt: z.ZodOptional<z.ZodString>;
+}, "strip", z.ZodTypeAny, {
+    isEnabled: boolean;
+    whatsappEnabled: boolean;
+    whatsappValue: string;
+    instagramEnabled: boolean;
+    instagramUrl: string;
+    telegramEnabled: boolean;
+    telegramUrl: string;
+    updatedAt?: string | undefined;
+}, {
+    isEnabled: boolean;
+    whatsappEnabled: boolean;
+    whatsappValue: string;
+    instagramEnabled: boolean;
+    instagramUrl: string;
+    telegramEnabled: boolean;
+    telegramUrl: string;
+    updatedAt?: string | undefined;
+}>;
+export type SocialContactConfig = z.infer<typeof SocialContactConfigSchema>;
+export declare const UpdateSocialContactConfigRequestSchema: z.ZodObject<{
+    isEnabled: z.ZodOptional<z.ZodBoolean>;
+    whatsappEnabled: z.ZodOptional<z.ZodBoolean>;
+    whatsappValue: z.ZodOptional<z.ZodString>;
+    instagramEnabled: z.ZodOptional<z.ZodBoolean>;
+    instagramUrl: z.ZodOptional<z.ZodString>;
+    telegramEnabled: z.ZodOptional<z.ZodBoolean>;
+    telegramUrl: z.ZodOptional<z.ZodString>;
+}, "strip", z.ZodTypeAny, {
+    isEnabled?: boolean | undefined;
+    whatsappEnabled?: boolean | undefined;
+    whatsappValue?: string | undefined;
+    instagramEnabled?: boolean | undefined;
+    instagramUrl?: string | undefined;
+    telegramEnabled?: boolean | undefined;
+    telegramUrl?: string | undefined;
+}, {
+    isEnabled?: boolean | undefined;
+    whatsappEnabled?: boolean | undefined;
+    whatsappValue?: string | undefined;
+    instagramEnabled?: boolean | undefined;
+    instagramUrl?: string | undefined;
+    telegramEnabled?: boolean | undefined;
+    telegramUrl?: string | undefined;
+}>;
+export type UpdateSocialContactConfigRequest = z.infer<typeof UpdateSocialContactConfigRequestSchema>;
 //# sourceMappingURL=types.d.ts.map

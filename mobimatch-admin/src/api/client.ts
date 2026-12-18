@@ -326,6 +326,29 @@ class AdminApiClient {
       method: 'DELETE',
     });
   }
+
+  // Home Screen Popup & Social Contact Settings
+  async getPopupSettings(): Promise<any> {
+    return this.request('/v1/admin/popup/settings');
+  }
+
+  async updatePopupSettings(data: any): Promise<any> {
+    return this.request('/v1/admin/popup/settings', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async getSocialSettings(): Promise<any> {
+    return this.request('/v1/admin/social/settings');
+  }
+
+  async updateSocialSettings(data: any): Promise<any> {
+    return this.request('/v1/admin/social/settings', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
 }
 
 export const adminApi = new AdminApiClient();

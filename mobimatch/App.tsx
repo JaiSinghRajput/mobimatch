@@ -36,12 +36,16 @@ import {
   useAdConfig,
   triggerInterstitialIfReady,
 } from './src/components/GoogleAdBanner';
+import { HomePopupModal } from './src/components/HomePopupModal';
+import { FloatingSocialMenu } from './src/components/FloatingSocialMenu';
+import { getActiveSocialItems, openSocialLink } from './src/utils/socialLinks';
 import {
   Category,
   Subcategory,
   CategoryEntry,
   AppConfigResponse,
   IssueReportType,
+  SocialContactConfig,
 } from '@mobimatch/api-contracts';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -99,6 +103,7 @@ function UserAppContent() {
   const [loading, setLoading] = useState<boolean>(false);
   const [appConfig, setAppConfig] = useState<AppConfigResponse | null>(null);
   const [currentScreen, setCurrentScreen] = useState<Screen>('home');
+  const [socialConfig, setSocialConfig] = useState<SocialContactConfig | null>(null);
   const adConfig = useAdConfig();
 
   // Demo & Profile Form States
@@ -197,10 +202,14 @@ function UserAppContent() {
     }
   }, []);
 
-  // Preload active categories when authenticated
+  // Preload active categories & social config when authenticated
   useEffect(() => {
     if (currentUser) {
       loadCategories();
+      userApi
+        .getSocialConfig()
+        .then((cfg) => setSocialConfig(cfg))
+        .catch(() => {});
       setEditPhone(currentUser.phone || '');
       setEditShopName(currentUser.shopName || '');
       setEditCity(currentUser.city || '');
@@ -1267,6 +1276,40 @@ function UserAppContent() {
               </TouchableOpacity>
             </View>
 
+            {(() => {
+              const activeSocialItems = getActiveSocialItems(socialConfig);
+              if (activeSocialItems.length === 0) return null;
+              return (
+                <View style={styles.profileSectionCard}>
+                  <Text style={styles.profileSectionTitle}>💬 Connect With Us</Text>
+                  {activeSocialItems.map((item) => (
+                    <TouchableOpacity
+                      key={item.platform}
+                      style={styles.actionRowItem}
+                      onPress={() => openSocialLink(item.url, item.label)}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                        <View
+                          style={{
+                            width: 30,
+                            height: 30,
+                            borderRadius: 15,
+                            backgroundColor: item.color,
+                            justifyContent: 'center',
+                            alignItems: 'center',
+                          }}
+                        >
+                          <Ionicons name={item.iconName} size={16} color="#fff" />
+                        </View>
+                        <Text style={styles.actionRowLabel}>{item.label}</Text>
+                      </View>
+                      <Text style={{ color: colors.primary, fontWeight: '700' }}>Open ↗</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              );
+            })()}
+
             <View style={styles.profileSectionCard}>
               <Text style={styles.profileSectionTitle}>🔐 Account & Session</Text>
               <TouchableOpacity
@@ -1315,6 +1358,14 @@ function UserAppContent() {
         <View style={{ height: 40 }} />
       </ScrollView>
       </KeyboardAvoidingView>
+
+      {/* Server-Controlled Home Screen Popup */}
+      <HomePopupModal visibleOnScreen={currentScreen === 'home'} />
+
+      {/* Collapsible Floating Social Contacts (Home, Category, Report) */}
+      {currentScreen !== 'profile' && (
+        <FloatingSocialMenu socialConfig={socialConfig} />
+      )}
 
       {/* Footer Branding */}
       <View style={styles.appFooter}>

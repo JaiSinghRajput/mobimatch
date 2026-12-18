@@ -274,6 +274,30 @@ export async function runMigrations(): Promise<void> {
       );
 
       ALTER TABLE custom_banners ADD COLUMN IF NOT EXISTS weight_percent INTEGER NOT NULL DEFAULT 100;
+
+      CREATE TABLE IF NOT EXISTS home_popup_settings (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          is_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+          title TEXT NOT NULL DEFAULT '',
+          description TEXT NOT NULL DEFAULT '',
+          image_url TEXT,
+          action_text TEXT,
+          action_url TEXT,
+          display_frequency TEXT NOT NULL DEFAULT 'once_per_session',
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS social_contact_settings (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          is_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+          whatsapp_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+          whatsapp_value TEXT NOT NULL DEFAULT '',
+          instagram_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+          instagram_url TEXT NOT NULL DEFAULT '',
+          telegram_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+          telegram_url TEXT NOT NULL DEFAULT '',
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
     `);
 
     const adSettingsCheck = await client.query('SELECT id FROM ad_settings LIMIT 1');

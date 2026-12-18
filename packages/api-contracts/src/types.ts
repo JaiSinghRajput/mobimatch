@@ -270,3 +270,56 @@ export const CreateCustomBannerRequestSchema = z.object({
   isActive: z.boolean().default(true),
 });
 export type CreateCustomBannerRequest = z.infer<typeof CreateCustomBannerRequestSchema>;
+
+// ==========================================
+// Home Popup & Social Contact Config
+// ==========================================
+
+export const PopupDisplayFrequencySchema = z.enum(['once_per_session', 'once_per_day', 'always']);
+export type PopupDisplayFrequency = z.infer<typeof PopupDisplayFrequencySchema>;
+
+export const HomePopupConfigSchema = z.object({
+  isEnabled: z.boolean(),
+  title: z.string(),
+  description: z.string(),
+  imageUrl: z.string().nullable().optional(),
+  actionText: z.string().nullable().optional(),
+  actionUrl: z.string().nullable().optional(),
+  displayFrequency: PopupDisplayFrequencySchema.default('once_per_session'),
+  updatedAt: z.string().optional(),
+});
+export type HomePopupConfig = z.infer<typeof HomePopupConfigSchema>;
+
+export const UpdateHomePopupConfigRequestSchema = z.object({
+  isEnabled: z.boolean().optional(),
+  title: z.string().max(150).optional(),
+  description: z.string().max(1000).optional(),
+  imageUrl: z.string().max(500).nullable().optional(),
+  actionText: z.string().max(60).nullable().optional(),
+  actionUrl: z.string().max(500).nullable().optional(),
+  displayFrequency: PopupDisplayFrequencySchema.optional(),
+});
+export type UpdateHomePopupConfigRequest = z.infer<typeof UpdateHomePopupConfigRequestSchema>;
+
+export const SocialContactConfigSchema = z.object({
+  isEnabled: z.boolean(),
+  whatsappEnabled: z.boolean(),
+  whatsappValue: z.string(),
+  instagramEnabled: z.boolean(),
+  instagramUrl: z.string(),
+  telegramEnabled: z.boolean(),
+  telegramUrl: z.string(),
+  updatedAt: z.string().optional(),
+});
+export type SocialContactConfig = z.infer<typeof SocialContactConfigSchema>;
+
+export const UpdateSocialContactConfigRequestSchema = z.object({
+  isEnabled: z.boolean().optional(),
+  whatsappEnabled: z.boolean().optional(),
+  whatsappValue: z.string().max(300).optional(),
+  instagramEnabled: z.boolean().optional(),
+  instagramUrl: z.string().max(300).optional(),
+  telegramEnabled: z.boolean().optional(),
+  telegramUrl: z.string().max(300).optional(),
+});
+export type UpdateSocialContactConfigRequest = z.infer<typeof UpdateSocialContactConfigRequestSchema>;

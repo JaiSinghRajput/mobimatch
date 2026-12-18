@@ -5,6 +5,8 @@ import {
   Category,
   Subcategory,
   CategoryEntry,
+  HomePopupConfig,
+  SocialContactConfig,
   CompleteProfileRequest,
   UpdateProfileRequest,
   CreateIssueReportRequest,
@@ -220,6 +222,15 @@ class UserApiClient {
     return this.request(`/v1/ads/banners/${bannerId}/impression`, {
       method: 'POST',
     });
+  }
+
+  // Home Popup & Social Contact Config
+  async getPopupConfig(): Promise<HomePopupConfig> {
+    return this.request<HomePopupConfig>('/v1/popup/config');
+  }
+
+  async getSocialConfig(): Promise<SocialContactConfig> {
+    return this.request<SocialContactConfig>('/v1/social/config');
   }
 }
 

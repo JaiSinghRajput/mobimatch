@@ -203,6 +203,32 @@ export const customBanners = pgTable('custom_banners', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
+// 9. Home Screen Popup Configuration
+export const homePopupSettings = pgTable('home_popup_settings', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  isEnabled: boolean('is_enabled').default(false).notNull(),
+  title: text('title').default('').notNull(),
+  description: text('description').default('').notNull(),
+  imageUrl: text('image_url'),
+  actionText: text('action_text'),
+  actionUrl: text('action_url'),
+  displayFrequency: text('display_frequency').default('once_per_session').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// 10. Social Media Floating Contacts Configuration
+export const socialContactSettings = pgTable('social_contact_settings', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  isEnabled: boolean('is_enabled').default(false).notNull(),
+  whatsappEnabled: boolean('whatsapp_enabled').default(false).notNull(),
+  whatsappValue: text('whatsapp_value').default('').notNull(),
+  instagramEnabled: boolean('instagram_enabled').default(false).notNull(),
+  instagramUrl: text('instagram_url').default('').notNull(),
+  telegramEnabled: boolean('telegram_enabled').default(false).notNull(),
+  telegramUrl: text('telegram_url').default('').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
 // -------------------------------------------------------------
 // Drizzle Relations Definitions
 // -------------------------------------------------------------
