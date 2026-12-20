@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { View, TouchableOpacity, Text, StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { SocialContactConfig } from '@mobimatch/api-contracts';
 import { getActiveSocialItems, openSocialLink } from '../utils/socialLinks';
@@ -10,13 +11,14 @@ interface FloatingSocialMenuProps {
 }
 
 export const FloatingSocialMenu: React.FC<FloatingSocialMenuProps> = ({ socialConfig }) => {
+  const insets = useSafeAreaInsets();
   const [expanded, setExpanded] = useState(false);
   const items = getActiveSocialItems(socialConfig);
 
   if (items.length === 0) return null;
 
   return (
-    <View style={styles.container} pointerEvents="box-none">
+    <View style={[styles.container, { bottom: Math.max(insets.bottom, 16) + 20 }]} pointerEvents="box-none">
       {expanded && (
         <View style={styles.menuList}>
           {items.map((item) => (
