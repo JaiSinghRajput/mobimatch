@@ -55,14 +55,14 @@
       [
         "react-native-google-mobile-ads",
         {
-          "androidAppId": "ca-app-pub-3940256099942544~3347511713"
+          "androidAppId": "ca-app-pub-3059752953204133~8705835888"
         }
       ]
     ],
     "owner": "mobimatch-apps-team",
     "extra": {
       "react-native-google-mobile-ads": {
-        "android_app_id": "ca-app-pub-3940256099942544~3347511713"
+        "android_app_id": "ca-app-pub-3059752953204133~8705835888"
       },
       "eas": {
         "projectId": "58eb33cc-2adf-43b2-bbb1-72c2e1a312c6"

@@ -240,8 +240,8 @@ export async function runMigrations(): Promise<void> {
           id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
           ads_enabled BOOLEAN NOT NULL DEFAULT TRUE,
           ad_provider TEXT NOT NULL DEFAULT 'admob',
-          admob_app_id TEXT NOT NULL DEFAULT 'ca-app-pub-3940256099942544~3347511713',
-          admob_banner_id TEXT NOT NULL DEFAULT 'ca-app-pub-3940256099942544/6300978111',
+          admob_app_id TEXT NOT NULL DEFAULT 'ca-app-pub-3059752953204133~8705835888',
+          admob_banner_id TEXT NOT NULL DEFAULT 'ca-app-pub-3059752953204133/2499520182',
           admob_interstitial_id TEXT NOT NULL DEFAULT 'ca-app-pub-3940256099942544/1033173712',
           admob_rewarded_id TEXT NOT NULL DEFAULT 'ca-app-pub-3940256099942544/5224354917',
           show_on_home BOOLEAN NOT NULL DEFAULT TRUE,
@@ -306,10 +306,20 @@ export async function runMigrations(): Promise<void> {
         INSERT INTO ad_settings (
           ads_enabled, ad_provider, admob_app_id, admob_banner_id, admob_interstitial_id, admob_rewarded_id, show_on_home, show_on_results, show_on_catalog
         ) VALUES (
-          true, 'admob', 'ca-app-pub-3940256099942544~3347511713', 'ca-app-pub-3940256099942544/6300978111', 'ca-app-pub-3940256099942544/1033173712', 'ca-app-pub-3940256099942544/5224354917', true, true, true
+          true, 'admob', 'ca-app-pub-3059752953204133~8705835888', 'ca-app-pub-3059752953204133/2499520182', 'ca-app-pub-3940256099942544/1033173712', 'ca-app-pub-3940256099942544/5224354917', true, true, true
         )
       `);
       console.log('Bootstrapped initial AdMob advertisement settings.');
+    } else {
+      await client.query(`
+        UPDATE ad_settings
+        SET admob_app_id = 'ca-app-pub-3059752953204133~8705835888'
+        WHERE admob_app_id = 'ca-app-pub-3940256099942544~3347511713';
+
+        UPDATE ad_settings
+        SET admob_banner_id = 'ca-app-pub-3059752953204133/2499520182'
+        WHERE admob_banner_id = 'ca-app-pub-3940256099942544/6300978111';
+      `);
     }
   } finally {
     client.release();

@@ -22,8 +22,8 @@ export const adsRoutes: FastifyPluginAsync = async (server) => {
       const fallback = {
         adsEnabled: true,
         adProvider: 'admob',
-        admobAppId: 'ca-app-pub-3940256099942544~3347511713',
-        admobBannerId: 'ca-app-pub-3940256099942544/6300978111',
+        admobAppId: 'ca-app-pub-3059752953204133~8705835888',
+        admobBannerId: 'ca-app-pub-3059752953204133/2499520182',
         admobInterstitialId: 'ca-app-pub-3940256099942544/1033173712',
         admobRewardedId: 'ca-app-pub-3940256099942544/5224354917',
         showOnHome: true,
@@ -128,8 +128,8 @@ export const adsRoutes: FastifyPluginAsync = async (server) => {
           .values({
             adsEnabled: true,
             adProvider: 'admob',
-            admobAppId: 'ca-app-pub-3940256099942544~3347511713',
-            admobBannerId: 'ca-app-pub-3940256099942544/6300978111',
+            admobAppId: 'ca-app-pub-3059752953204133~8705835888',
+            admobBannerId: 'ca-app-pub-3059752953204133/2499520182',
             admobInterstitialId: 'ca-app-pub-3940256099942544/1033173712',
             admobRewardedId: 'ca-app-pub-3940256099942544/5224354917',
             showOnHome: true,
