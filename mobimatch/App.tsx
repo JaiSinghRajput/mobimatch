@@ -575,18 +575,6 @@ function UserAppContent() {
             </View>
           )}
         </View>
-
-        <View style={styles.appFooter}>
-          <Text style={styles.footerText}>
-            crafted by{' '}
-            <Text
-              style={styles.footerLink}
-              onPress={() => Linking.openURL('https://laughingdev.com')}
-            >
-              laughingdev
-            </Text>
-          </Text>
-        </View>
       </SafeAreaView>
     );
   }
@@ -1366,19 +1354,6 @@ function UserAppContent() {
       {currentScreen !== 'profile' && (
         <FloatingSocialMenu socialConfig={socialConfig} />
       )}
-
-      {/* Footer Branding */}
-      <View style={styles.appFooter}>
-        <Text style={styles.footerText}>
-          crafted by{' '}
-          <Text
-            style={styles.footerLink}
-            onPress={() => Linking.openURL('https://laughingdev.com')}
-          >
-            laughingdev
-          </Text>
-        </Text>
-      </View>
     </SafeAreaView>
   );
 }

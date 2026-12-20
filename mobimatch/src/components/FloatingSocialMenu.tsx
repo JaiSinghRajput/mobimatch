@@ -60,7 +60,7 @@ const styles = StyleSheet.create({
   container: {
     position: 'absolute',
     right: 16,
-    bottom: 44,
+    bottom: 20,
     alignItems: 'flex-end',
     zIndex: 50,
   },
