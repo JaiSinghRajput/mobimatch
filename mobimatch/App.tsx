@@ -104,7 +104,7 @@ function UserAppContent() {
   const [appConfig, setAppConfig] = useState<AppConfigResponse | null>(null);
   const [currentScreen, setCurrentScreen] = useState<Screen>('home');
   const [socialConfig, setSocialConfig] = useState<SocialContactConfig | null>(null);
-  const adConfig = useAdConfig();
+  const { adConfig } = useAdConfig();
 
   // Demo & Profile Form States
   const [demoEmailInput, setDemoEmailInput] = useState('test@mobimatch.local');

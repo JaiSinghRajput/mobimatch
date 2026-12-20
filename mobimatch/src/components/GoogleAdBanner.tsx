@@ -74,14 +74,16 @@ export function initMobileAdsIfAvailable() {
   }
 }
 
-export function useAdConfig(): AdConfigState {
+export function useAdConfig(): { adConfig: AdConfigState; loaded: boolean } {
   const [adConfig, setAdConfig] = useState<AdConfigState>(cachedAdConfig || DEFAULT_AD_CONFIG);
+  const [loaded, setLoaded] = useState<boolean>(!!cachedAdConfig);
 
   useEffect(() => {
     initMobileAdsIfAvailable();
     const now = Date.now();
     if (cachedAdConfig && now - lastFetchTime < CACHE_TTL_MS) {
       setAdConfig(cachedAdConfig);
+      setLoaded(true);
       return;
     }
 
@@ -97,15 +99,17 @@ export function useAdConfig(): AdConfigState {
           lastFetchTime = Date.now();
           setAdConfig(normalized);
         }
+        setLoaded(true);
       })
       .catch(() => {
         if (!cachedAdConfig) {
           setAdConfig(DEFAULT_AD_CONFIG);
         }
+        setLoaded(true);
       });
   }, []);
 
-  return adConfig;
+  return { adConfig, loaded };
 }
 
 export function triggerInterstitialIfReady(adConfig?: AdConfigState | null) {
@@ -150,9 +154,16 @@ function pickWeightedBanner(banners: any[]): any | null {
 
 export const GoogleAdBanner: React.FC<GoogleAdBannerProps> = React.memo(
   ({ placement = 'home', variant = 'banner', slotIndex = 0, style }) => {
-    const adConfig = useAdConfig();
+    const { adConfig, loaded } = useAdConfig();
     const [admobFailed, setAdmobFailed] = useState(false);
     const recordedBannerIdRef = useRef<string | null>(null);
+
+    const bannerId = adConfig?.admobBannerId || ADMOB_CONFIG.bannerAdUnitId;
+
+    // Reset failure state if unit ID or provider changes from backend
+    useEffect(() => {
+      setAdmobFailed(false);
+    }, [bannerId, adConfig?.adProvider]);
 
     // 1. Check Global Ads Switch
     const isPlacementEnabled =
@@ -207,7 +218,7 @@ export const GoogleAdBanner: React.FC<GoogleAdBannerProps> = React.memo(
       }
     }, [shouldShowCustom, matchingCustomBanner?.id]);
 
-    if (!isPlacementEnabled) return null;
+    if (!loaded || !isPlacementEnabled) return null;
 
     if (shouldShowCustom && matchingCustomBanner) {
       const isLarge = variant === 'large';
@@ -270,7 +281,6 @@ export const GoogleAdBanner: React.FC<GoogleAdBannerProps> = React.memo(
 
     const BannerAd = MobileAdsModule?.BannerAd;
     const BannerAdSize = MobileAdsModule?.BannerAdSize;
-    const bannerId = adConfig.admobBannerId || ADMOB_CONFIG.bannerAdUnitId;
 
     if (BannerAd && BannerAdSize && bannerId && !admobFailed) {
       const adSize =
@@ -281,10 +291,14 @@ export const GoogleAdBanner: React.FC<GoogleAdBannerProps> = React.memo(
       return (
         <View style={[styles.admobWrapper, variant === 'large' && styles.admobLargeWrapper, style]}>
           <BannerAd
+            key={bannerId}
             unitId={bannerId}
             size={adSize}
             requestOptions={{ requestNonPersonalizedAdsOnly: false }}
-            onAdFailedToLoad={() => setAdmobFailed(true)}
+            onAdFailedToLoad={(err: any) => {
+              console.warn('AdMob Banner failed to load:', err?.message || err);
+              setAdmobFailed(true);
+            }}
           />
         </View>
       );
